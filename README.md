@@ -1,0 +1,90 @@
+# TV Stream Link
+
+TV Stream Link is a small local-network toolkit for sending a stream from an Android phone, macOS, or another LAN device to Android TV.
+
+It contains three APKs:
+
+- **phone** — Android 6+ client. Paste an HTTP URL, AceStream Content ID, or `acestream://` URL; choose a TV player; or use Android Share actions **Play on TV** and **Open in TV Browser**.
+- **tv** — hidden Android TV 9+ receiver. It starts a LAN HTTP receiver and does not appear in the Android TV launcher.
+- **browser** — optional TV-only GeckoView browser. It opens web players and iframes, detects playable streams, and hands them to a fullscreen ExoPlayer overlay.
+
+## Features
+
+- TV player selection: Vimu, VLC, JustPlayer, or Automatic.
+- AceStream URL construction with configurable engine host, port, output, transcoding flags, and preferred audio language.
+- mDNS TV discovery plus manual `TV_IP:8765` entry.
+- Two distinct Android share targets:
+  - **Play on TV** sends a stream to the selected TV player.
+  - **Open in TV Browser** opens a web page or iframe in the GeckoView browser.
+- A new request replaces the current one. The receiver closes its own browser, sends media pause to the active session, briefly takes audio focus, then starts the requested destination. Android apps cannot force-stop third-party players, so Vimu/VLC/JustPlayer must honour normal media/audio-focus behaviour.
+
+## Why the browser APK is large
+
+`browser-debug.apk` is intentionally much larger than the phone client and receiver (roughly 150 MB in debug builds). It embeds Mozilla GeckoView, including its browser engine, media stack, JavaScript runtime, and native libraries for Android TV's `armeabi-v7a` CPU.
+
+Android System WebView would make the APK smaller, but it is not reliable enough for this use case: some live pages and cross-origin iframe players work in Gecko yet fail or render incorrectly in WebView. GeckoView also lets the browser keep the page's cookies and referrer while detecting the actual media request, then pass that stream to the fullscreen ExoPlayer overlay. This is necessary for streams that otherwise return `403` outside their original iframe context.
+
+The browser fully exits and releases its Gecko processes when the user leaves it or when playback is moved to an external TV player, so the size is an installation/download cost rather than permanent RAM usage.
+
+## Build requirements
+
+- Android SDK Platform 34 and Build Tools 34
+- JDK 17
+- The local GeckoView archive at `browser/libs/geckoview-134.0.20250113121357.aar` for the browser module
+
+```sh
+./gradlew :phone:assembleDebug :tv:assembleDebug :browser:assembleDebug
+```
+
+Debug APKs are produced in:
+
+```text
+phone/build/outputs/apk/debug/phone-debug.apk
+tv/build/outputs/apk/debug/tv-debug.apk
+browser/build/outputs/apk/debug/browser-debug.apk
+```
+
+## Releases
+
+APK files are build artefacts and are deliberately ignored by Git. Publish `phone-debug.apk`, `tv-debug.apk`, and `browser-debug.apk` (or signed release builds) as assets of a GitHub Release; do not commit them to the repository. The included `.gitignore` enforces this policy.
+
+## Installation
+
+1. Install `tv-debug.apk` on Android TV.
+2. It intentionally has no Android TV launcher tile. In the file manager choose **Open** once after installation to activate its receiver. If needed, use ADB:
+
+   ```sh
+   adb connect TV_IP:5555
+   adb shell am start -n com.acestreamtvlink.tv/.ActivationActivity
+   ```
+
+   After that it starts after TV boot and listens on port `8765`.
+
+3. Install `browser-debug.apk` if you want **Open in TV Browser**.
+4. Install `phone-debug.apk`, enter or discover the TV receiver, and configure the AceStream engine reachable from the TV.
+
+## LAN API
+
+The receiver intentionally has no authentication. Keep port `8765` inside your trusted LAN; do not expose it to the internet.
+
+```sh
+curl http://TV_IP:8765/health
+```
+
+Start a player from macOS or another device:
+
+```sh
+curl -X POST http://TV_IP:8765/play \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"http://ENGINE_IP:6878/ace/manifest.m3u8?id=CONTENT_ID","player":"auto","title":"Example stream"}'
+```
+
+`player` accepts `vimu`, `vlc`, `just`, or `auto`.
+
+Open a web page in the optional TV browser:
+
+```sh
+curl -X POST http://TV_IP:8765/open \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.org/player"}'
+```

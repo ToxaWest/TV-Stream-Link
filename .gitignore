@@ -1,0 +1,28 @@
+# Gradle / Android Studio
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Android build and device artefacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS files and signing material
+.DS_Store
+Thumbs.db
+*.keystore
+*.jks
+key.properties
+
+# Local offline copies of dependencies; Gradle fetches GeckoView from Mozilla Maven.
+browser/libs/*.aar
