@@ -4,9 +4,17 @@
     try { browser.runtime.sendNativeMessage('tvcontrols', { type, frame: location.href, ...extra }); } catch (_) {}
   };
   const controlPort = browser.runtime.connect({ name: 'frame-control' });
+  let nativePlayback = false;
+  let lastPlayingMedia = null;
   controlPort.onMessage.addListener((message) => {
-    if (message?.type !== 'pausePage') return;
-    document.querySelectorAll('video, audio').forEach((media) => media.pause());
+    if (message?.type === 'pausePage') {
+      nativePlayback = true;
+      document.querySelectorAll('video, audio').forEach((media) => media.pause());
+    } else if (message?.type === 'resumePage') {
+      nativePlayback = false;
+      const media = lastPlayingMedia?.isConnected ? lastPlayingMedia : videos()[0];
+      if (media) media.play().catch(() => {});
+    }
   });
 
   const reportSources = () => {
@@ -55,6 +63,7 @@
   ));
 
   const playBest = (allowSyntheticClick = false) => {
+    if (nativePlayback) return false;
     clearClickTraps();
     const video = videos()[0];
     if (video) {
@@ -77,7 +86,11 @@
   }, true);
   // Gecko's MediaSession callback is not emitted by every custom iframe player.
   // Native messaging gives the TV shell the authoritative HTML5 play/pause signal.
-  document.addEventListener('play', (event) => { reportSources(); notifyNative('playing'); }, true);
+  document.addEventListener('play', (event) => {
+    if (nativePlayback) { event.target.pause(); return; }
+    lastPlayingMedia = event.target;
+    reportSources(); notifyNative('playing');
+  }, true);
   document.addEventListener('pause', () => notifyNative('paused'), true);
   document.addEventListener('loadedmetadata', reportSources, true);
   document.addEventListener('canplay', reportSources, true);

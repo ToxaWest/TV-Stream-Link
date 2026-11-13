@@ -13,7 +13,9 @@ browser.runtime.onMessage.addListener((message) => {
   if (message?.type === 'native') emit(message.payload);
 });
 nativePort.onMessage.addListener((message) => {
-  if (message?.type === 'pausePage') framePorts.forEach((port) => port.postMessage(message));
+  if (message?.type === 'pausePage' || message?.type === 'resumePage') {
+    framePorts.forEach((port) => port.postMessage(message));
+  }
 });
 browser.webRequest.onBeforeRequest.addListener((details) => {
   if (!mediaUrl.test(details.url) || announced.has(details.url)) return;

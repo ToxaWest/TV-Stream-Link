@@ -2,6 +2,8 @@ package com.acestreamtvlink.browser
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -36,9 +38,12 @@ class BrowserActivity : Activity() {
     private var nativePlayer: ExoPlayer? = null
     private var extensionPort: WebExtension.Port? = null
     private val candidates = mutableListOf<StreamCandidate>()
-    private val failedCandidates = mutableSetOf<String>()
+    private val recovery = PlaybackRecovery()
+    private val playbackHandler = Handler(Looper.getMainLooper())
+    private var pendingRetry: Runnable? = null
+    private var stopped = false
+    private var webFallback = false
     private var currentCandidate = -1
-    private var geckoPageUnloaded = false
     private var exiting = false
     private var cursorX = 0f
     private var cursorY = 0f
@@ -136,11 +141,12 @@ class BrowserActivity : Activity() {
             return
         }
         pauseAllMedia()
+        cancelNativeRetry()
         closeNativePlayer(showCursor = false)
         candidates.clear()
-        failedCandidates.clear()
+        recovery.clear()
         currentCandidate = -1
-        geckoPageUnloaded = false
+        webFallback = false
         media = null
         pagePlaying = false
         loadUrl(intent.dataString)
@@ -181,10 +187,18 @@ class BrowserActivity : Activity() {
             )
             headersChanged = candidate != old
             candidates[existing] = candidate
-            if (headersChanged) failedCandidates.remove(url)
+            if (headersChanged) recovery.refreshed(url)
         }
+        if (isNew || headersChanged) webFallback = false
+        if (stopped || webFallback) return
         if (nativePlayerView.visibility == View.VISIBLE) {
             if (isNew) nativePlayer?.addMediaSource(mediaSource(candidate))
+            else if (headersChanged && existing == currentCandidate && nativePlayer?.playbackState != Player.STATE_READY) {
+                // A DOM source may arrive before its cookies. Retry the pending
+                // stream with the updated headers instead of exhausting a stale request.
+                closeNativePlayer(showCursor = false)
+                scheduleNativeRetry(existing)
+            }
             else if (headersChanged && existing != currentCandidate) {
                 // Each item needs its own factory so cookies/referrer never
                 // leak from the first stream into another host's requests.
@@ -193,17 +207,27 @@ class BrowserActivity : Activity() {
             }
             return
         }
-        if (url in failedCandidates) return
+        if (pendingRetry != null || !recovery.canTry(url)) return
         currentCandidate = candidates.indexOfFirst { it.url == url }
         playCandidate()
     }
-    private fun switchCandidate(delta: Int) {
-        if (candidates.size < 2) { Toast.makeText(this, "Інших потоків не знайдено", Toast.LENGTH_SHORT).show(); return }
-        val next = (1..candidates.size).map { Math.floorMod(currentCandidate + delta * it, candidates.size) }
-            .firstOrNull { candidates[it].url !in failedCandidates } ?: return
-        currentCandidate = next
-        closeNativePlayer(showCursor = false)
-        playCandidate()
+    private fun cancelNativeRetry() {
+        pendingRetry?.let { playbackHandler.removeCallbacks(it) }
+        pendingRetry = null
+    }
+    private fun scheduleNativeRetry(index: Int) {
+        cancelNativeRetry()
+        pendingRetry = Runnable {
+            pendingRetry = null
+            if (!stopped && !exiting && !webFallback && nativePlayer == null) {
+                currentCandidate = index
+                playCandidate()
+            }
+        }.also { playbackHandler.postDelayed(it, 1000) }
+    }
+    private fun resumeWebPlayback() {
+        extensionPort?.postMessage(JSONObject().put("type", "resumePage"))
+        view.requestFocus()
     }
     private fun mediaSource(candidate: StreamCandidate): MediaSource {
         val headers = mutableMapOf("User-Agent" to GeckoSession.getDefaultUserAgent())
@@ -213,39 +237,52 @@ class BrowserActivity : Activity() {
         return factory.createMediaSource(MediaItem.fromUri(candidate.url))
     }
     private fun playCandidate() {
-        nativePlayer = ExoPlayer.Builder(this).build().also { player ->
-            player.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    // A successful Exo stream has all the data it needs. Unload the
-                    // embedded page, rather than merely pausing it, so an iframe
-                    // cannot keep a second audio stream or HLS connection alive.
-                    if (playbackState == Player.STATE_READY && !geckoPageUnloaded) {
-                        geckoPageUnloaded = true
-                        session.loadUri("about:blank")
-                    }
+        cancelNativeRetry()
+        val player = ExoPlayer.Builder(this).build()
+        nativePlayer = player
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (nativePlayer !== player || stopped) return
+                if (playbackState == Player.STATE_READY) {
+                    // Keep the page available for recovery. Merely finding a URL
+                    // does not mean ExoPlayer can replace the site's own player.
+                    media?.pause()
+                    extensionPort?.postMessage(JSONObject().put("type", "pausePage"))
                 }
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    currentCandidate = nativePlayer?.currentMediaItemIndex ?: currentCandidate
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (nativePlayer === player) currentCandidate = player.currentMediaItemIndex
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (nativePlayer !== player) return
+                Log.w("TvPlayback", "Native stream failed: ${error.errorCodeName}")
+                candidates.getOrNull(currentCandidate)?.let { recovery.failed(it.url) }
+                closeNativePlayer()
+                resumeWebPlayback()
+                val next = recovery.nextIndex(candidates.map { it.url }, currentCandidate)
+                if (next != null) scheduleNativeRetry(next)
+                else {
+                    // Some streams work only in the web player. Leave it running
+                    // instead of treating a native-player failure as a page failure.
+                    webFallback = true
                 }
-                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    candidates.getOrNull(currentCandidate)?.let { failedCandidates += it.url }
-                    closeNativePlayer()
-                    if (candidates.any { it.url !in failedCandidates }) switchCandidate(1)
-                    else Toast.makeText(this@BrowserActivity, "Не вдалося відтворити знайдені потоки", Toast.LENGTH_LONG).show()
-                }
-            })
-            nativePlayerView.player = player
-            nativePlayerView.visibility = View.VISIBLE
-            nativePlayerView.requestFocus()
-            cursor.visibility = View.GONE
-            fullscreen()
-            extensionPort?.postMessage(JSONObject().put("type", "pausePage"))
-            player.setMediaSources(candidates.map { mediaSource(it) }, currentCandidate, C.TIME_UNSET)
-            player.prepare(); player.play()
-        }
+            }
+        })
+        nativePlayerView.player = player
+        nativePlayerView.visibility = View.VISIBLE
+        nativePlayerView.requestFocus()
+        cursor.visibility = View.GONE
+        fullscreen()
+        player.setMediaSources(candidates.map { mediaSource(it) }, currentCandidate, C.TIME_UNSET)
+        player.prepare()
+        player.play()
     }
     private fun closeNativePlayer(showCursor: Boolean = true) {
-        nativePlayerView.player = null; nativePlayer?.release(); nativePlayer = null; nativePlayerView.visibility = View.GONE
+        val oldPlayer = nativePlayer
+        nativePlayer = null
+        nativePlayerView.player = null
+        oldPlayer?.release()
+        nativePlayerView.visibility = View.GONE
         if (showCursor && !pagePlaying) cursor.visibility = View.VISIBLE
     }
     private fun pauseAllMedia() {
@@ -302,7 +339,14 @@ class BrowserActivity : Activity() {
             else -> super.dispatchKeyEvent(event)
         }
     }
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+        if (nativePlayer == null) resumeWebPlayback()
+    }
     override fun onStop() {
+        stopped = true
+        cancelNativeRetry()
         pauseAllMedia()
         super.onStop()
     }
@@ -313,6 +357,7 @@ class BrowserActivity : Activity() {
     private fun exitCompletely() {
         if (exiting) return
         exiting = true
+        cancelNativeRetry()
         pauseAllMedia()
         closeNativePlayer(showCursor = false)
         if (::session.isInitialized) session.close()
@@ -328,5 +373,5 @@ class BrowserActivity : Activity() {
         // processes resident indefinitely.
         Process.killProcess(Process.myPid())
     }
-    override fun onDestroy() { closeNativePlayer(); if (::session.isInitialized && !exiting) session.close(); super.onDestroy() }
+    override fun onDestroy() { cancelNativeRetry(); closeNativePlayer(); if (::session.isInitialized && !exiting) session.close(); super.onDestroy() }
 }
