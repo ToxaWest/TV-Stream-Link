@@ -46,7 +46,6 @@
     try { el.dispatchEvent(new PointerEvent('pointerup', { ...options, pointerType: 'mouse', isPrimary: true })); } catch (_) {}
     el.dispatchEvent(new MouseEvent('mouseup', options));
     el.dispatchEvent(new MouseEvent('click', options));
-    el.click();
   };
 
   const playerButton = () => Array.from(document.querySelectorAll(

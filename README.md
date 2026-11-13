@@ -10,13 +10,14 @@ It contains three APKs:
 
 ## Features
 
-- TV player selection: Vimu, VLC, JustPlayer, or Automatic.
+- TV player selection: Vimu, VLC, JustPlayer, UA Player, or Automatic.
+- UA Player integration launches the separately installed [`com.lampaua.player`](https://github.com/Hlushok/lampaua-player) app with the stream URL and title. Install it on the TV first. Existing saved player selections are preserved.
 - AceStream URL construction with configurable engine host, port, output, transcoding flags, and preferred audio language.
 - mDNS TV discovery plus manual `TV_IP:8765` entry.
 - Two distinct Android share targets:
   - **Play on TV** sends a stream to the selected TV player.
   - **Open in TV Browser** opens a web page or iframe in the GeckoView browser.
-- A new request replaces the current one. The receiver closes its own browser, sends media pause to the active session, briefly takes audio focus, then starts the requested destination. Android apps cannot force-stop third-party players, so Vimu/VLC/JustPlayer must honour normal media/audio-focus behaviour.
+- A new request replaces the current one. The receiver closes its own browser, sends media pause to the active session, briefly takes audio focus, then starts the requested destination and releases its focus request. Android apps cannot force-stop third-party players, so Vimu/VLC/JustPlayer/UA Player must honour normal media/audio-focus behaviour.
 
 ## Why the browser APK is large
 
@@ -28,9 +29,9 @@ The browser fully exits and releases its Gecko processes when the user leaves it
 
 ## Build requirements
 
-- Android SDK Platform 34 and Build Tools 34
+- Android SDK Platforms 34 and 35, and Build Tools 34 (Gradle installs missing SDK components)
 - JDK 17
-- The local GeckoView archive at `browser/libs/geckoview-134.0.20250113121357.aar` for the browser module
+- GeckoView `134.0.20250113121357`, downloaded from Mozilla's Maven repository by Gradle
 
 ```sh
 ./gradlew :phone:assembleDebug :tv:assembleDebug :browser:assembleDebug
@@ -79,7 +80,13 @@ curl -X POST http://TV_IP:8765/play \
   -d '{"url":"http://ENGINE_IP:6878/ace/manifest.m3u8?id=CONTENT_ID","player":"auto","title":"Example stream"}'
 ```
 
-`player` accepts `vimu`, `vlc`, `just`, or `auto`.
+`player` accepts `vimu`, `vlc`, `just`, `ua`, or `auto`. UA Player also accepts the aliases `uaplayer`, `ua_player`, `lampaua`, `lampaua-player`, and `com.lampaua.player`.
+
+Automatic tries installed players in this order: Vimu, VLC, JustPlayer, UA Player. Explicitly selecting an uninstalled player returns HTTP `409`; an unknown player ID returns HTTP `422`.
+
+For UA Player, send the same request with `"player":"ua"`. HTTP `202` confirms that the request was queued, not that playback has started successfully.
+
+Requests use a UTF-8 JSON body with `Content-Length` in bytes (maximum 16 KiB); chunked request bodies are not supported. The receiver bounds concurrent clients and applies a five-second socket read timeout.
 
 Open a web page in the optional TV browser:
 

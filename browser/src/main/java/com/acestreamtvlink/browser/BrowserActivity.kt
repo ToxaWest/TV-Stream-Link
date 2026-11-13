@@ -10,10 +10,12 @@ import android.widget.*
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.PlayerView
 import org.json.JSONObject
 import org.mozilla.geckoview.*
@@ -34,6 +36,7 @@ class BrowserActivity : Activity() {
     private var nativePlayer: ExoPlayer? = null
     private var extensionPort: WebExtension.Port? = null
     private val candidates = mutableListOf<StreamCandidate>()
+    private val failedCandidates = mutableSetOf<String>()
     private var currentCandidate = -1
     private var geckoPageUnloaded = false
     private var exiting = false
@@ -132,13 +135,17 @@ class BrowserActivity : Activity() {
             exitCompletely()
             return
         }
+        pauseAllMedia()
         closeNativePlayer(showCursor = false)
         candidates.clear()
+        failedCandidates.clear()
         currentCandidate = -1
         geckoPageUnloaded = false
+        media = null
+        pagePlaying = false
         loadUrl(intent.dataString)
     }
-    private fun loadUrl(url: String?) { url?.takeIf { it.startsWith("http") }?.let { session.loadUri(it) } ?: finish() }
+    private fun loadUrl(url: String?) { url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }?.let { session.loadUri(it) } ?: finish() }
     private fun toggle() { media?.let { if (it.isActive) it.pause() else it.play() } }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun moveCursorTo(x: Float, y: Float) {
@@ -153,34 +160,60 @@ class BrowserActivity : Activity() {
         if (view.width == 0 || view.height == 0) return
         val time = SystemClock.uptimeMillis()
         fun touch(action: Int, at: Long) = MotionEvent.obtain(time, at, action, cursorX, cursorY, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-        view.dispatchTouchEvent(touch(MotionEvent.ACTION_DOWN, time))
-        view.dispatchTouchEvent(touch(MotionEvent.ACTION_UP, time + 70))
+        val down = touch(MotionEvent.ACTION_DOWN, time)
+        val up = touch(MotionEvent.ACTION_UP, time + 70)
+        try { view.dispatchTouchEvent(down); view.dispatchTouchEvent(up) }
+        finally { down.recycle(); up.recycle() }
     }
     private fun fullscreen() { window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY }
     private fun openNativePlayer(url: String?, referer: String?, cookie: String? = null) {
-        if (url.isNullOrBlank()) return
-        val candidate = StreamCandidate(url, referer, cookie)
-        val isNew = candidates.none { it.url == url }
+        if (url.isNullOrBlank() || !(url.startsWith("http://", true) || url.startsWith("https://", true))) return
+        var candidate = StreamCandidate(url, referer, cookie)
+        val existing = candidates.indexOfFirst { it.url == url }
+        val isNew = existing == -1
+        var headersChanged = false
         if (isNew) candidates += candidate
+        else {
+            val old = candidates[existing]
+            candidate = old.copy(
+                referer = referer?.takeIf { it.isNotBlank() } ?: old.referer,
+                cookie = cookie?.takeIf { it.isNotBlank() } ?: old.cookie
+            )
+            headersChanged = candidate != old
+            candidates[existing] = candidate
+            if (headersChanged) failedCandidates.remove(url)
+        }
         if (nativePlayerView.visibility == View.VISIBLE) {
-            if (isNew) nativePlayer?.addMediaItem(MediaItem.fromUri(url))
+            if (isNew) nativePlayer?.addMediaSource(mediaSource(candidate))
+            else if (headersChanged && existing != currentCandidate) {
+                // Each item needs its own factory so cookies/referrer never
+                // leak from the first stream into another host's requests.
+                nativePlayer?.removeMediaItem(existing)
+                nativePlayer?.addMediaSource(existing, mediaSource(candidates[existing]))
+            }
             return
         }
+        if (url in failedCandidates) return
         currentCandidate = candidates.indexOfFirst { it.url == url }
-        playCandidate(candidate)
+        playCandidate()
     }
     private fun switchCandidate(delta: Int) {
         if (candidates.size < 2) { Toast.makeText(this, "Інших потоків не знайдено", Toast.LENGTH_SHORT).show(); return }
-        currentCandidate = (currentCandidate + delta + candidates.size) % candidates.size
+        val next = (1..candidates.size).map { Math.floorMod(currentCandidate + delta * it, candidates.size) }
+            .firstOrNull { candidates[it].url !in failedCandidates } ?: return
+        currentCandidate = next
         closeNativePlayer(showCursor = false)
-        playCandidate(candidates[currentCandidate])
+        playCandidate()
     }
-    private fun playCandidate(candidate: StreamCandidate) {
+    private fun mediaSource(candidate: StreamCandidate): MediaSource {
         val headers = mutableMapOf("User-Agent" to GeckoSession.getDefaultUserAgent())
         if (!candidate.referer.isNullOrBlank()) headers["Referer"] = candidate.referer
         if (!candidate.cookie.isNullOrBlank()) headers["Cookie"] = candidate.cookie
         val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers))
-        nativePlayer = ExoPlayer.Builder(this).setMediaSourceFactory(factory).build().also { player ->
+        return factory.createMediaSource(MediaItem.fromUri(candidate.url))
+    }
+    private fun playCandidate() {
+        nativePlayer = ExoPlayer.Builder(this).build().also { player ->
             player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     // A successful Exo stream has all the data it needs. Unload the
@@ -195,8 +228,10 @@ class BrowserActivity : Activity() {
                     currentCandidate = nativePlayer?.currentMediaItemIndex ?: currentCandidate
                 }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    candidates.getOrNull(currentCandidate)?.let { failedCandidates += it.url }
                     closeNativePlayer()
-                    if (candidates.size > 1) switchCandidate(1)
+                    if (candidates.any { it.url !in failedCandidates }) switchCandidate(1)
+                    else Toast.makeText(this@BrowserActivity, "Не вдалося відтворити знайдені потоки", Toast.LENGTH_LONG).show()
                 }
             })
             nativePlayerView.player = player
@@ -205,7 +240,8 @@ class BrowserActivity : Activity() {
             cursor.visibility = View.GONE
             fullscreen()
             extensionPort?.postMessage(JSONObject().put("type", "pausePage"))
-            player.setMediaItem(MediaItem.fromUri(candidate.url)); player.prepare(); player.play()
+            player.setMediaSources(candidates.map { mediaSource(it) }, currentCandidate, C.TIME_UNSET)
+            player.prepare(); player.play()
         }
     }
     private fun closeNativePlayer(showCursor: Boolean = true) {
@@ -229,9 +265,7 @@ class BrowserActivity : Activity() {
         // ExoPlayer owns the complete D-pad UX. No custom buttons sit above it.
         if (nativePlayerView.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-                pauseAllMedia()
-                closeNativePlayer(showCursor = false)
-                finish()
+                exitCompletely()
                 return true
             }
             // GeckoView used to retain focus behind Exo. Down reveals Exo's own

@@ -1,5 +1,6 @@
 # Gradle / Android Studio
 .gradle/
+.build-tools/
 **/build/
 local.properties
 .idea/

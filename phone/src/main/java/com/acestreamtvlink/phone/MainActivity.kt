@@ -2,7 +2,6 @@ package com.acestreamtvlink.phone
 
 import android.app.*
 import android.content.*
-import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
@@ -38,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var servicesAdapter: ArrayAdapter<String>
     private var nsd: NsdManager? = null
     private var discovery: NsdManager.DiscoveryListener? = null
+    private var discoveryGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +48,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveIntent(intent) }
     override fun onPause() { if (::player.isInitialized) save(); super.onPause() }
-    override fun onDestroy() { discovery?.let { try { nsd?.stopServiceDiscovery(it) } catch (_: Exception) {} }; executor.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { discoveryGeneration++; discovery?.let { try { nsd?.stopServiceDiscovery(it) } catch (_: Exception) {} }; executor.shutdownNow(); super.onDestroy() }
 
     private fun buildUi() {
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(11, 18, 32)) }
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         receiver.addView(labeled("Discovered TVs", discovered))
         receiver.addView(button("Refresh discovery") { discoverTv() })
         tvAddress = field("TV receiver IP or host", prefs.getString("tv", "") ?: ""); receiver.addView(tvAddress)
-        player = spinner(arrayOf("Vimu Player", "VLC", "Just Player", "Automatic"), prefs.getInt("player", 3)); receiver.addView(labeled("TV player", player))
+        player = spinner(StreamLink.playerNames, StreamLink.playerIndex(prefs)); receiver.addView(labeled("TV player", player))
         player.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -110,52 +110,32 @@ class MainActivity : Activity() {
         show("Sending…")
         val playerValue = StreamLink.player(prefs)
         executor.execute {
+            var connection: HttpURLConnection? = null
             try {
-                val connection = (URL("http://$target/play").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; connectTimeout = 5000; readTimeout = 8000; doOutput = true; setRequestProperty("Content-Type", "application/json") }
+                val request = (URL("http://$target/play").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; connectTimeout = 5000; readTimeout = 8000; doOutput = true; setRequestProperty("Content-Type", "application/json") }
+                connection = request
                 val payload = JSONObject().put("url", url).put("player", playerValue).put("title", if (source.startsWith("http")) "Shared stream" else "TV Stream Link")
-                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
-                val code = connection.responseCode
-                connection.disconnect()
+                OutputStreamWriter(request.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+                val code = request.responseCode
                 runOnUiThread { show(if (code in 200..299) "Sent — TV is starting the player." else "TV returned HTTP $code") }
             } catch (e: Exception) { runOnUiThread { show("Could not connect to TV: ${e.message}") } }
+            finally { connection?.disconnect() }
         }
     }
 
-    private fun streamUrl(source: String): String? {
-        if (source.startsWith("http://", true) || source.startsWith("https://", true)) return source
-        val id = extractContentId(source) ?: return null
-        val host = engineHost.text.toString().trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
-        val port = enginePort.text.toString().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-        if (host.isEmpty()) return null
-        val path = if (output.selectedItemPosition == 0) "/ace/manifest.m3u8" else "/ace/getstream"
-        return Uri.Builder().scheme("http").encodedAuthority("$host:$port").path(path).appendQueryParameter("id", id)
-            .apply { if (hlc.isChecked) appendQueryParameter("hlc", "1"); appendQueryParameter("transcode_audio", if (audio.isChecked) "1" else "0"); appendQueryParameter("transcode_mp3", if (mp3.isChecked) "1" else "0"); appendQueryParameter("transcode_ac3", if (ac3.isChecked) "1" else "0"); language.text.toString().trim().takeIf { it.length == 3 }?.let { appendQueryParameter("preferred_audio_language", it.lowercase()) } }.build().toString()
-    }
-
-    private fun extractContentId(source: String): String? {
-        val plain = source.trim()
-        val candidate = if (plain.startsWith("acestream:", true)) Uri.parse(plain).schemeSpecificPart.removePrefix("//").substringBefore('?').substringBefore('/') else plain
-        return candidate.takeIf { it.matches(Regex("[A-Za-z0-9]{20,128}")) }
-    }
-
-    private fun normalizeTvAddress(value: String): String? {
-        var address = value.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
-        if (address.isBlank() || address.contains('/') || address.contains('?')) return null
-        if (address.contains(':')) {
-            val port = address.substringAfterLast(':').toIntOrNull() ?: return null
-            if (port !in 1..65535) return null
-        } else address += ":8765"
-        return address
-    }
-
     private fun discoverTv() {
+        val generation = ++discoveryGeneration
         discovery?.let { try { nsd?.stopServiceDiscovery(it) } catch (_: Exception) {} }
         services.clear(); refreshServices()
         nsd = getSystemService(NSD_SERVICE) as NsdManager
         discovery = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(type: String) { runOnUiThread { show("Searching for TV receivers…") } }
-            override fun onServiceFound(info: NsdServiceInfo) { if (info.serviceType != "_acestream-tv-link._tcp.") return; nsd?.resolveService(info, resolver()) }
-            override fun onServiceLost(info: NsdServiceInfo) { services.removeAll { it.name == info.serviceName }; refreshServices() }
+            override fun onServiceFound(info: NsdServiceInfo) { runOnUiThread {
+                if (generation == discoveryGeneration && info.serviceType == "_acestream-tv-link._tcp.") nsd?.resolveService(info, resolver(generation))
+            } }
+            override fun onServiceLost(info: NsdServiceInfo) { runOnUiThread {
+                if (generation == discoveryGeneration) { services.removeAll { it.name == info.serviceName }; refreshServices() }
+            } }
             override fun onDiscoveryStopped(type: String) {}
             override fun onStartDiscoveryFailed(type: String, code: Int) { runOnUiThread { show("mDNS is unavailable — enter the TV IP manually.") } }
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
@@ -163,11 +143,16 @@ class MainActivity : Activity() {
         try { nsd?.discoverServices("_acestream-tv-link._tcp.", NsdManager.PROTOCOL_DNS_SD, discovery) } catch (_: Exception) { show("Enter the TV IP manually.") }
     }
 
-    private fun resolver() = object : NsdManager.ResolveListener {
+    private fun resolver(generation: Int) = object : NsdManager.ResolveListener {
         override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
         override fun onServiceResolved(info: NsdServiceInfo) {
-            val address = "${info.host.hostAddress}:${info.port}"
-            if (services.none { it.address == address }) { services.add(Device(info.serviceName, address)); refreshServices(); runOnUiThread { show("TV found: ${info.serviceName}") } }
+            val host = info.host?.hostAddress ?: return
+            val address = if (':' in host) "[$host]:${info.port}" else "$host:${info.port}"
+            runOnUiThread {
+                if (generation == discoveryGeneration && services.none { it.address == address }) {
+                    services.add(Device(info.serviceName, address)); refreshServices(); show("TV found: ${info.serviceName}")
+                }
+            }
         }
     }
 

@@ -8,6 +8,7 @@
     <queries>
         <package android:name="net.gtvbox.videoplayer" /><package android:name="net.gtvbox.vimuhd" /><package android:name="net.gtvbox.vimu" />
         <package android:name="org.videolan.vlc" /><package android:name="com.brouken.player" />
+        <package android:name="com.lampaua.player" />
         <package android:name="com.acestreamtvlink.browser" />
     </queries>
     <application android:allowBackup="false" android:label="@string/app_name" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">

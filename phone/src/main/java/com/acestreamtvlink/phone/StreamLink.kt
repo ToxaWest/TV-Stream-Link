@@ -5,8 +5,15 @@ import android.net.Uri
 
 /** One source of truth for manual input and the two Android share targets. */
 object StreamLink {
+    // Indices are persisted: append new players without moving existing entries.
+    val playerNames = arrayOf("Vimu Player", "VLC", "Just Player", "Automatic", "UA Player")
+    private val playerIds = arrayOf("vimu", "vlc", "just", "auto", "ua")
+
+    fun playerIndex(prefs: SharedPreferences): Int =
+        prefs.getInt("player", 3).takeIf { it in playerIds.indices } ?: 3
+
     fun player(prefs: SharedPreferences): String =
-        arrayOf("vimu", "vlc", "just", "auto")[prefs.getInt("player", 3).coerceIn(0, 3)]
+        playerIds[playerIndex(prefs)]
 
     fun receiver(value: String): String? {
         var address = value.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')

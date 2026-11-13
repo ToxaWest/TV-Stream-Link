@@ -21,17 +21,22 @@ abstract class DirectShareActivity : Activity() {
         if (body == null) return fail("Unsupported link")
         if (target == null) return fail("Set the TV receiver first")
         Thread {
+            var connection: HttpURLConnection? = null
             try {
                 val c = (URL("http://$target/$endpoint").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; connectTimeout = 5000; readTimeout = 8000; doOutput = true; setRequestProperty("Content-Type", "application/json") }
+                connection = c
                 OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val code = c.responseCode; c.disconnect()
+                val code = c.responseCode
                 if (code !in 200..299) fail("TV returned HTTP $code")
                 else runOnUiThread {
-                    Toast.makeText(this, "Sent to TV", Toast.LENGTH_SHORT).show()
-                    finish()
+                    Toast.makeText(applicationContext, "Sent to TV", Toast.LENGTH_SHORT).show()
                 }
             } catch (_: Exception) { fail("TV is unavailable") }
+            finally { connection?.disconnect() }
         }.start()
+        // Theme.NoDisplay activities must finish before onResume; the request
+        // continues on its worker and reports the result through a toast.
+        finish()
     }
     private fun sharedLink(intent: Intent): String? {
         val raw = when (intent.action) {
@@ -44,7 +49,7 @@ abstract class DirectShareActivity : Activity() {
         return Regex("(?:https?://|acestream://)\\S+", RegexOption.IGNORE_CASE).find(raw)
             ?.value?.trimEnd('.', ',', ';', ')', ']', '}') ?: raw
     }
-    private fun fail(message: String) = runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); finish() }
+    private fun fail(message: String) = runOnUiThread { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show(); finish() }
 }
 
 class PlayShareActivity : DirectShareActivity() {
