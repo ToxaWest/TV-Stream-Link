@@ -60,6 +60,10 @@ class MainActivity : Activity() {
         input = field("AceStream link, Content ID, or HTTP URL", "")
         input.minLines = 3; input.gravity = Gravity.TOP; box.addView(input)
         box.addView(primaryButton("Play on TV") { send() })
+        box.addView(button("Parse and play") {
+            save()
+            startActivity(Intent(this, ParseActivity::class.java).setData(android.net.Uri.parse(input.text.toString().trim())))
+        })
         box.addView(space())
         val receiver = card()
         receiver.addView(title("TV receiver"))

@@ -4,7 +4,7 @@ TV Stream Link is a small local-network toolkit for sending a stream from an And
 
 It contains three APKs:
 
-- **phone** — Android 6+ client. Paste an HTTP URL, AceStream Content ID, or `acestream://` URL; choose a TV player; or use Android Share actions **Play on TV** and **Open in TV Browser**.
+- **phone** — Android 6+ client. Paste an HTTP URL, AceStream Content ID, or `acestream://` URL; choose a TV player; or use Android Share actions **Play on TV**, **Parse and play**, and **Open in TV Browser**.
 - **tv** — hidden Android TV 9+ receiver. It starts a LAN HTTP receiver and does not appear in the Android TV launcher.
 - **browser** — optional TV-only GeckoView browser. It opens web players and iframes, detects playable streams, and hands them to a fullscreen ExoPlayer overlay.
 
@@ -14,10 +14,18 @@ It contains three APKs:
 - UA Player integration launches the separately installed [`com.lampaua.player`](https://github.com/Hlushok/lampaua-player) app with the stream URL and title. Install it on the TV first. Existing saved player selections are preserved.
 - AceStream URL construction with configurable engine host, port, output, transcoding flags, and preferred audio language.
 - mDNS TV discovery plus manual `TV_IP:8765` entry.
-- Two distinct Android share targets:
+- Three distinct Android share targets:
   - **Play on TV** sends a stream to the selected TV player.
   - **Open in TV Browser** opens a web page or iframe in the GeckoView browser.
+  - **Parse and play** checks a page on the phone and lets you choose a discovered stream to send to a TV player.
 - A new request replaces the current one. The receiver closes its own browser, sends media pause to the active session, briefly takes audio focus, then starts the requested destination and releases its focus request. Android apps cannot force-stop third-party players, so Vimu/VLC/JustPlayer/UA Player must honour normal media/audio-focus behaviour.
+
+## Parse and play
+
+Share a page or media URL to **Parse and play**, or use the button below the main input. The phone checks static HTML, media elements, quoted inline-player URLs and accessible iframes, then shows a selectable stream list. Direct media URLs are available immediately. Nothing renders the page or executes its scripts: no WebView or Gecko engine is included in the phone parser.
+
+A scan checks at most six pages, with iframe nesting limited to two levels, a 20-second time budget and a 2 MiB limit per page. Media segments are excluded and duplicate URLs are merged. Cancel stops the current scan. Selected streams are sent as ordinary URL/title/player requests using the existing TV player selection, without cookies or custom playback headers. Pages needing JavaScript, login, CAPTCHA or DRM remain a job for the TV browser; the scanner does not import cookies from the phone's browser.
+
 
 ## Why the browser APK is large
 
@@ -26,6 +34,8 @@ It contains three APKs:
 Android System WebView would make the APK smaller, but it is not reliable enough for this use case: some live pages and cross-origin iframe players work in Gecko yet fail or render incorrectly in WebView. GeckoView also lets the browser keep the page's cookies and referrer while detecting the actual media request, then pass that stream to the fullscreen ExoPlayer overlay. This is necessary for streams that otherwise return `403` outside their original iframe context.
 
 The browser fully exits and releases its Gecko processes when the user leaves it or when playback is moved to an external TV player, so the size is an installation/download cost rather than permanent RAM usage.
+
+While using the browser's native player, the page remains loaded for recovery. Web playback is paused only once native playback is ready. Transient failures get up to three attempts per stream; updated request headers reset that budget. If native playback cannot start, the browser resumes the page's own player.
 
 ## Build requirements
 
@@ -87,6 +97,7 @@ Automatic tries installed players in this order: Vimu, VLC, JustPlayer, UA Playe
 For UA Player, send the same request with `"player":"ua"`. HTTP `202` confirms that the request was queued, not that playback has started successfully.
 
 Requests use a UTF-8 JSON body with `Content-Length` in bytes (maximum 16 KiB); chunked request bodies are not supported. The receiver bounds concurrent clients and applies a five-second socket read timeout.
+
 
 Open a web page in the optional TV browser:
 

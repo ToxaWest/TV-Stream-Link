@@ -15,6 +15,8 @@ object StreamLink {
     fun player(prefs: SharedPreferences): String =
         playerIds[playerIndex(prefs)]
 
+    fun playerAt(index: Int): String = playerIds.getOrElse(index) { "auto" }
+
     fun receiver(value: String): String? {
         var address = value.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
         if (address.isBlank() || address.contains('/') || address.contains('?')) return null
