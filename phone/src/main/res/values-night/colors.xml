@@ -1,0 +1,13 @@
+<resources>
+    <color name="background">#101615</color>
+    <color name="surface">#272E2C</color>
+    <color name="surface_secondary">#313836</color>
+    <color name="text_primary">#F1F4F2</color>
+    <color name="text_secondary">#B2BCB7</color>
+    <color name="accent">#A0D2B9</color>
+    <color name="on_accent">#10382A</color>
+    <color name="stroke">#16FFFFFF</color>
+    <color name="touch">#1CFFFFFF</color>
+    <color name="status_available">#9BD4B2</color>
+    <color name="error">#FFB4AB</color>
+</resources>

@@ -2,6 +2,8 @@ package com.acestreamtvlink.phone
 
 import android.app.Activity
 import android.content.Intent
+import com.acestreamtvlink.core.Links
+import com.acestreamtvlink.core.Protocol
 import android.os.Bundle
 import android.widget.Toast
 import org.json.JSONObject
@@ -9,34 +11,32 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
-abstract class DirectShareActivity : Activity() {
-    abstract val endpoint: String
-    abstract fun payload(source: String): JSONObject?
+class DirectShareActivity : Activity() {
+    private val endpoint = Protocol.OPEN
     override fun onCreate(state: Bundle?) { super.onCreate(state); send() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); send() }
     private fun send() {
         val source = sharedLink(intent)
         val body = source?.let { payload(it) }
-        val target = getSharedPreferences("settings", MODE_PRIVATE).getString("tv", "")?.let { StreamLink.receiver(it) }
-        if (body == null) return fail("Unsupported link")
-        if (target == null) return fail("Set the TV receiver first")
+        if (body == null) return fail(getString(R.string.error_unsupported_link))
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val c = (URL("http://$target/$endpoint").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; connectTimeout = 5000; readTimeout = 8000; doOutput = true; setRequestProperty("Content-Type", "application/json") }
+                val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+                val target = TvReceiver.address(applicationContext, prefs)
+                    ?: return@Thread fail(getString(R.string.error_tv_not_found))
+                val c = (URL("http://$target$endpoint").openConnection() as HttpURLConnection).apply { requestMethod = "POST"; connectTimeout = 5000; readTimeout = 8000; doOutput = true; setRequestProperty("Content-Type", "application/json") }
                 connection = c
                 OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
                 val code = c.responseCode
-                if (code !in 200..299) fail("TV returned HTTP $code")
+                if (code !in 200..299) fail(getString(R.string.tv_http_error, code))
                 else runOnUiThread {
-                    Toast.makeText(applicationContext, "Sent to TV", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, getString(R.string.sent_tv), Toast.LENGTH_SHORT).show()
+                    finish()
                 }
-            } catch (_: Exception) { fail("TV is unavailable") }
+            } catch (_: Exception) { fail(getString(R.string.error_tv_connection)) }
             finally { connection?.disconnect() }
         }.start()
-        // Theme.NoDisplay activities must finish before onResume; the request
-        // continues on its worker and reports the result through a toast.
-        finish()
     }
     private fun sharedLink(intent: Intent): String? {
         val raw = when (intent.action) {
@@ -50,18 +50,21 @@ abstract class DirectShareActivity : Activity() {
             ?.value?.trimEnd('.', ',', ';', ')', ']', '}') ?: raw
     }
     private fun fail(message: String) = runOnUiThread { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show(); finish() }
-}
 
-class PlayShareActivity : DirectShareActivity() {
-    override val endpoint = "play"
-    override fun payload(source: String): JSONObject? {
+    private fun payload(source: String): JSONObject? {
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val url = StreamLink.build(source, prefs) ?: return null
-        return JSONObject().put("url", url).put("player", StreamLink.player(prefs)).put("title", "TV Stream Link")
+        val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() }
+        val body = JSONObject().put("url", url)
+        if (title != null) body.put("title", title)
+        // Use a source URL only if the sender explicitly supplied one. An
+        // android-app:// caller identity is not the web page that opened the link.
+        @Suppress("DEPRECATION")
+        val referer = (intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_REFERRER)?.toString()
+            ?: intent.getStringExtra(Intent.EXTRA_REFERRER_NAME))?.trim()
+        if (!referer.isNullOrEmpty()) {
+            if (Links.isHttpUrl(referer)) body.put("referer", referer)
+        }
+        return body
     }
-}
-
-class BrowserShareActivity : DirectShareActivity() {
-    override val endpoint = "open"
-    override fun payload(source: String) = source.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }?.let { JSONObject().put("url", it) }
 }

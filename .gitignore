@@ -24,6 +24,3 @@ Thumbs.db
 *.keystore
 *.jks
 key.properties
-
-# Local offline copies of dependencies; Gradle fetches GeckoView from Mozilla Maven.
-browser/libs/*.aar

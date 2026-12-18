@@ -1,1 +1,6 @@
-<resources><string name="app_name">AceStream TV Link Receiver</string><string name="channel_name">TV Link receiver</string><string name="notification_text">Ready to receive playback links</string></resources>
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AceStream TV Link Receiver</string>
+    <string name="channel_name">TV Link receiver</string>
+    <string name="notification_text">Ready to receive playback links</string>
+</resources>

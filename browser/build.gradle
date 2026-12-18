@@ -1,21 +1,16 @@
-plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+plugins { id 'com.android.library'; id 'org.jetbrains.kotlin.android' }
 android {
     namespace 'com.acestreamtvlink.browser'
     compileSdk 35
-    defaultConfig { applicationId 'com.acestreamtvlink.browser'; minSdk 28; targetSdk 28; versionCode 5; versionName '1.2.0' }
-    // MiTV MSSP1 reports armeabi-v7a; avoid shipping three unused Gecko engines.
-    defaultConfig { ndk { abiFilters 'armeabi-v7a' } }
+    defaultConfig { minSdk 28 }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+    implementation project(':core')
+    implementation 'androidx.webkit:webkit:1.12.1'
     testImplementation 'junit:junit:4.13.2'
-    implementation 'org.mozilla.geckoview:geckoview:134.0.20250113121357'
-    implementation 'androidx.annotation:annotation:1.8.2'
-    implementation 'androidx.collection:collection:1.4.5'
     implementation 'androidx.core:core:1.13.1'
-    implementation 'androidx.lifecycle:lifecycle-process:2.7.0'
-    implementation 'org.yaml:snakeyaml:2.2'
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.4.1'

@@ -13,8 +13,4 @@ internal class PlaybackRecovery(private val maxFailures: Int = 3) {
     fun refreshed(url: String) { failures.remove(url) }
 
     fun clear() { failures.clear() }
-
-    fun nextIndex(urls: List<String>, current: Int): Int? =
-        (1..urls.size).map { (current + it) % urls.size }
-            .firstOrNull { canTry(urls[it]) }
 }

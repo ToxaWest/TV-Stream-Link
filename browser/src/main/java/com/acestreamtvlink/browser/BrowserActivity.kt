@@ -1,6 +1,14 @@
 package com.acestreamtvlink.browser
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.*
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,33 +19,52 @@ import android.view.*
 import android.widget.*
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import com.acestreamtvlink.core.HttpHeaders
+import com.acestreamtvlink.core.Links
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.PlayerView
 import org.json.JSONObject
-import org.mozilla.geckoview.*
 
-/** A TV-only Gecko session: web page and its iframe keep the same cookie/origin context. */
+/** A TV-only WebView with D-pad controls and optional native stream playback. */
 class BrowserActivity : Activity() {
-    companion object {
-        const val ACTION_CLOSE = "com.acestreamtvlink.browser.CLOSE"
-        @Volatile private var sharedRuntime: GeckoRuntime? = null
-        private fun runtime(context: android.content.Context): GeckoRuntime = synchronized(this) {
-            sharedRuntime ?: GeckoRuntime.create(context.applicationContext).also { sharedRuntime = it }
-        }
-    }
-    private data class StreamCandidate(val url: String, val referer: String?, val cookie: String? = null)
-    private lateinit var view: GeckoView
+    private data class StreamCandidate(
+        val url: String, val referer: String?, val cookie: String? = null,
+        val headers: Map<String, String> = emptyMap()
+    )
+    private enum class WebPlayback { ACTIVE, RELEASING, RELEASED }
+    private var webPlayback = WebPlayback.ACTIVE
+    private var pageUrl: String? = null
+    private var pageTitle = ""
+    private var restoringPage = false
+    private lateinit var view: WebView
+    private lateinit var root: FrameLayout
+    private lateinit var controlsScript: String
+    private var browserUserAgent = "TVStreamLink/Android"
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    @Volatile private var pageGeneration = 0
+    private var documentStartScript = false
     private lateinit var cursor: TextView
     private lateinit var nativePlayerView: PlayerView
+    private lateinit var streamsButton: Button
+    private lateinit var qualityButton: Button
+    private lateinit var playerActions: LinearLayout
+    private var streamsDialog: AlertDialog? = null
+    private var streamsAdapter: ArrayAdapter<String>? = null
+    private lateinit var titleView: TextView
+    private var playerDialog: AlertDialog? = null
+    private val direct get() = intent.getBooleanExtra("direct", false)
     private var nativePlayer: ExoPlayer? = null
-    private var extensionPort: WebExtension.Port? = null
     private val candidates = mutableListOf<StreamCandidate>()
+    private var previousScan = emptyMap<String, StreamCandidate>()
     private val recovery = PlaybackRecovery()
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var pendingRetry: Runnable? = null
@@ -47,173 +74,440 @@ class BrowserActivity : Activity() {
     private var exiting = false
     private var cursorX = 0f
     private var cursorY = 0f
-    private var media: MediaSession? = null
     private var pagePlaying = false
-    private val runtime by lazy { runtime(applicationContext) }
-    private lateinit var session: GeckoSession
+    private var pageScrollY = 0
+    private var backLongHandled = false
+    private var resumeNativeOnStart = false
+    private val longBack = Runnable {
+        if (!stopped && !exiting) { backLongHandled = true; showStreams() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
-        view = GeckoView(this).apply { isFocusableInTouchMode = true; requestFocus() }; root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         cursor = TextView(this).apply {
-            text = "+"; textSize = 28f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x88000000.toInt()); setStroke(3, Color.WHITE) }
+            text = "+"; textSize = 14f; includeFontPadding = false; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x66000000); setStroke(dp(1), Color.WHITE) }
         }
-        root.addView(cursor, FrameLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(cursor, FrameLayout.LayoutParams(dp(20), dp(20)))
         nativePlayerView = PlayerView(this).apply {
             visibility = View.GONE; useController = true; controllerShowTimeoutMs = 3500
-            setShowPreviousButton(true); setShowNextButton(true)
+            setShowPreviousButton(false); setShowNextButton(false)
+            setShowRewindButton(false); setShowFastForwardButton(false)
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            setShowSubtitleButton(true)
+            setBackgroundColor(Color.BLACK); setShutterBackgroundColor(Color.BLACK)
             isFocusable = true; isFocusableInTouchMode = true
         }
         root.addView(nativePlayerView, FrameLayout.LayoutParams(-1, -1))
+        titleView = TextView(this).apply {
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setSingleLine()
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        streamsButton = actionButton { showStreams() }
+        qualityButton = actionButton { showQuality() }
+        playerActions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(dp(28), dp(18), dp(28), dp(28))
+            addView(titleView, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(16) })
+            addView(streamsButton)
+            addView(qualityButton, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        }
+        root.addView(playerActions, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        nativePlayerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+            updateStreamsButton(visibility == View.VISIBLE)
+        })
         setContentView(root)
-        view.post { moveCursorTo(view.width / 2f, view.height / 2f) }
-        session = GeckoSession(GeckoSessionSettings.Builder().suspendMediaWhenInactive(false).build())
-        session.setMediaSessionDelegate(object : MediaSession.Delegate {
-            override fun onActivated(s: GeckoSession, active: MediaSession) { media = active }
-            override fun onPlay(s: GeckoSession, active: MediaSession) { media = active; fullscreen() }
-            override fun onPause(s: GeckoSession, active: MediaSession) { media = active }
-            override fun onFullscreen(s: GeckoSession, active: MediaSession, enabled: Boolean, meta: MediaSession.ElementMetadata?) { if (enabled) fullscreen() }
-        })
-        session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
-            private fun decision(request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
-                // Never hand a player iframe or popup to another TV browser.
-                // HTTP(S) always stays in this Gecko session; intent:/market: etc. are denied.
-                val allow = request.uri.startsWith("https://") || request.uri.startsWith("http://") || request.uri == "about:blank"
-                return GeckoResult.fromValue(if (allow) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
-            }
-            override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest) = decision(request)
-            override fun onSubframeLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest) = decision(request)
-            // A popup has no place in a one-screen TV player. Returning null
-            // rejects it; importantly, do not return the already-open session.
-            override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession>? = null
-        })
-        // Content scripts also run in nested, cross-origin iframes. They remove
-        // click-stealing ad layers and make an HTML5 player usable from a TV remote.
-        runtime.webExtensionController
-            .ensureBuiltIn("resource://android/assets/tv_controls/", "tv-controls@acestreamtvlink")
-            .accept({ extension ->
-                if (extension != null) {
-                    fun handleExtensionMessage(message: Any) {
-                        val payload = message as? JSONObject ?: return
-                        val type = payload.optString("type")
-                            runOnUiThread {
-                                when (type) {
-                                    "playing", "fullscreen" -> { pagePlaying = true; cursor.visibility = View.GONE; fullscreen() }
-                                    "paused", "windowed" -> { pagePlaying = false; if (nativePlayerView.visibility != View.VISIBLE) cursor.visibility = View.VISIBLE }
-                                    "candidate" -> {
-                                        val area = payload.optDouble("area")
-                                        // Ignore icons/ad clips even if a page exposes them as video elements.
-                                        if (area >= 160_000) openNativePlayer(payload.optString("url"), payload.optString("frame"))
-                                    }
-                                    "networkCandidate" -> openNativePlayer(payload.optString("url"), payload.optString("frame"), payload.optString("cookie"))
-                                }
-                            }
-                    }
-                    val messageDelegate = object : WebExtension.MessageDelegate {
-                        override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
-                            handleExtensionMessage(message)
-                            return null
-                        }
-                        override fun onConnect(port: WebExtension.Port) {
-                            extensionPort = port
-                            port.setDelegate(object : WebExtension.PortDelegate {
-                                override fun onPortMessage(message: Any, port: WebExtension.Port) = handleExtensionMessage(message)
-                                override fun onDisconnect(port: WebExtension.Port) { if (extensionPort === port) extensionPort = null }
-                            })
-                        }
-                    }
-                    // Background scripts have no GeckoSession; content scripts do.
-                    extension.setMessageDelegate(messageDelegate, "tvcontrols")
-                    session.webExtensionController.setMessageDelegate(extension, messageDelegate, "tvcontrols")
+        fullscreen()
+        openRequest()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private fun createWebView() {
+        view = WebView(this).apply { isFocusableInTouchMode = true; requestFocus() }
+        root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        browserUserAgent = WebSettings.getDefaultUserAgent(this)
+            .replace("; wv", "").replace(" Version/4.0", "")
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            userAgentString = browserUserAgent
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(view, true)
+        }
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        controlsScript = assets.open("tv_controls/controls.js").bufferedReader().use { it.readText() }
+        view.addJavascriptInterface(PageBridge(), "TVLink")
+        documentStartScript = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (documentStartScript) WebViewCompat.addDocumentStartJavaScript(view, controlsScript, setOf("*"))
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(webView: WebView, request: WebResourceRequest): Boolean =
+                !isHttp(request.url.toString()) && request.url.toString() != "about:blank"
+            override fun onPageStarted(webView: WebView, url: String, favicon: Bitmap?) {
+                if (direct || url == "about:blank" || webPlayback != WebPlayback.ACTIVE) return
+                pageUrl = url
+                streamsDialog?.dismiss()
+                pageGeneration++
+                cancelNativeRetry()
+                closeNativePlayer(showCursor = false)
+                if (!restoringPage) {
+                    candidates.clear(); recovery.clear(); currentCandidate = -1
+                    previousScan = emptyMap()
+                    streamsButton.text = getString(R.string.browser_streams, 0)
+                    webFallback = false
                 }
-                Log.i("TvControls", "WebExtension ready: ${extension?.id}")
-            }, { error -> Log.e("TvControls", "Cannot install WebExtension", error) })
-        session.open(runtime); session.setActive(true); session.setFocused(true); view.setSession(session)
-        loadUrl(intent?.dataString)
+                webPlayback = WebPlayback.ACTIVE
+                view.visibility = View.VISIBLE
+                updateStreamsButton()
+                pagePlaying = false
+                cursor.visibility = View.VISIBLE
+                Log.i("TVWebView", "Page started: ${Uri.parse(url).host}")
+            }
+            override fun onPageFinished(webView: WebView, url: String) {
+                if (url == "about:blank") {
+                    if (webPlayback == WebPlayback.RELEASING) {
+                        webPlayback = WebPlayback.RELEASED
+                        Log.i("TvPlayback", "Web page unloaded; starting selected player")
+                        playCandidate()
+                    }
+                    return
+                }
+                if (webPlayback != WebPlayback.ACTIVE) return
+                if (restoringPage) webView.post { webView.scrollTo(0, pageScrollY) }
+                restoringPage = false
+                if (!documentStartScript) webView.evaluateJavascript(controlsScript, null)
+                Log.i("TVWebView", "Page finished: ${Uri.parse(url).host}")
+            }
+            override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url.toString()
+                if (Regex("\\.(m3u8|mpd|mp4)(?:$|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(url)) {
+                    val generation = pageGeneration
+                    val headers = request.requestHeaders.filterKeys { key ->
+                        key.lowercase() in setOf("user-agent", "referer", "origin", "cookie", "authorization")
+                    }
+                    Log.i("TVWebView", "Media request: ${request.url.host}")
+                    runOnUiThread {
+                        if (!exiting && webPlayback == WebPlayback.ACTIVE && generation == pageGeneration && !intent.getBooleanExtra("web_only", false)) {
+                            val referer = headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+                            recordStream(url, referer, CookieManager.getInstance().getCookie(url), headers)
+                        }
+                    }
+                }
+                return null
+            }
+            override fun onReceivedHttpError(webView: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                Log.w("TVWebView", "HTTP ${response.statusCode}: ${request.url.host}")
+            }
+            override fun onReceivedError(webView: WebView, request: WebResourceRequest, error: WebResourceError) {
+                Log.w("TVWebView", "Load error ${error.errorCode}: ${request.url.host}")
+                if (request.isForMainFrame) Toast.makeText(this@BrowserActivity, getString(R.string.browser_load_error), Toast.LENGTH_LONG).show()
+            }
+        }
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(fullscreenView: View, callback: CustomViewCallback) {
+                if (customView != null || webPlayback != WebPlayback.ACTIVE || nativePlayer != null) { callback.onCustomViewHidden(); return }
+                customView = fullscreenView; customViewCallback = callback
+                root.addView(fullscreenView, FrameLayout.LayoutParams(-1, -1))
+                playerActions.bringToFront()
+                cursor.bringToFront()
+                fullscreen()
+            }
+            override fun onHideCustomView() { hideWebFullscreen() }
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.w("TVWebView", "Page JavaScript error")
+                return false
+            }
+            override fun onCreateWindow(webView: WebView, dialog: Boolean, gesture: Boolean, message: android.os.Message): Boolean = false
+        }
+        Log.i("TVWebView", "Provider: ${WebView.getCurrentWebViewPackage()?.versionName}; document-start: $documentStartScript")
+        view.post { if (!exiting) moveCursorTo(view.width / 2f, view.height / 2f) }
+    }
+
+    private inner class PageBridge {
+        @JavascriptInterface fun postMessage(message: String) {
+            if (message.length > 32768) return
+            val payload = try { JSONObject(message) } catch (_: Exception) { return }
+            runOnUiThread {
+                if (exiting || isDestroyed || webPlayback != WebPlayback.ACTIVE) return@runOnUiThread
+                when (val type = payload.optString("type")) {
+                    "playing" -> { Log.i("TVWebView", "Web playback started"); pagePlaying = true; fullscreen() }
+                    "paused" -> { pagePlaying = false }
+                    "candidate", "resource" -> if (!intent.getBooleanExtra("web_only", false) && (type == "resource" || payload.optDouble("area") >= 160_000)) {
+                        val url = payload.optString("url")
+                        if (isHttp(url)) recordStream(url, payload.optString("frame"), CookieManager.getInstance().getCookie(url))
+                    }
+                }
+            }
+        }
+    }
+    private fun isHttp(url: String) = Links.isHttpUrl(url)
+    private fun command(type: String) {
+        if (::view.isInitialized && !exiting) view.evaluateJavascript("window.__tvControl && window.__tvControl(${JSONObject.quote(type)})", null)
+    }
+    private fun hideWebFullscreen() {
+        customView?.let { root.removeView(it) }
+        customView = null
+        val callback = customViewCallback; customViewCallback = null
+        callback?.onCustomViewHidden()
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == ACTION_CLOSE) {
-            exitCompletely()
-            return
-        }
+        playerDialog?.dismiss()
+        playerDialog = null
+        playbackHandler.removeCallbacks(longBack)
+        hideWebFullscreen()
         pauseAllMedia()
+        streamsDialog?.dismiss()
         cancelNativeRetry()
         closeNativePlayer(showCursor = false)
         candidates.clear()
+        previousScan = emptyMap()
         recovery.clear()
         currentCandidate = -1
         webFallback = false
-        media = null
+        restoringPage = false
+        pageUrl = null
+        pageTitle = ""
+        pageScrollY = 0
+        pageGeneration++
         pagePlaying = false
-        loadUrl(intent.dataString)
+        openRequest()
     }
-    private fun loadUrl(url: String?) { url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }?.let { session.loadUri(it) } ?: finish() }
-    private fun toggle() { media?.let { if (it.isActive) it.pause() else it.play() } }
+
+    private fun openRequest() {
+        val url = intent.dataString ?: return finish()
+        pageTitle = intent.getStringExtra("title").orEmpty()
+        if (direct) {
+            streamsButton.visibility = View.GONE
+            cursor.visibility = View.GONE
+            if (!::view.isInitialized) webPlayback = WebPlayback.RELEASED
+            candidates += StreamCandidate(url, intent.getStringExtra("referer"))
+            currentCandidate = 0
+            playCandidate()
+        } else {
+            if (!::view.isInitialized) createWebView()
+            webPlayback = WebPlayback.ACTIVE
+            view.visibility = View.VISIBLE
+            cursor.visibility = View.VISIBLE
+            view.requestFocus()
+            updateStreamsButton()
+            loadUrl(url)
+        }
+    }
+    private fun loadUrl(url: String?) {
+        if (url == null || !isHttp(url)) { finish(); return }
+        val referer = intent.getStringExtra("referer")?.trim()?.takeIf {
+            isHttp(it) && !Uri.parse(it).host.isNullOrBlank() && it.none { char -> char.isWhitespace() || char.isISOControl() }
+        }
+        // Apply only to this page load; let WebView manage iframe/subresource referrers.
+        if (referer == null) view.loadUrl(url)
+        else view.loadUrl(url, mapOf("Referer" to referer))
+    }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun moveCursorTo(x: Float, y: Float) {
-        val size = dp(48)
+        val size = dp(20)
         cursorX = x.coerceIn(size / 2f, (view.width - size / 2f).coerceAtLeast(size / 2f))
         cursorY = y.coerceIn(size / 2f, (view.height - size / 2f).coerceAtLeast(size / 2f))
         (cursor.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = (cursorX - size / 2).toInt(); topMargin = (cursorY - size / 2).toInt(); cursor.layoutParams = this }
         cursor.visibility = View.VISIBLE
     }
-    private fun moveCursor(dx: Float, dy: Float) = moveCursorTo(cursorX + dx, cursorY + dy)
+    private fun moveCursor(dx: Float, dy: Float) {
+        if (dy != 0f && (cursorY + dy < dp(64) || cursorY + dy > view.height - dp(64))) {
+            val point = MotionEvent.PointerCoords().apply {
+                x = cursorX; y = cursorY
+                setAxisValue(MotionEvent.AXIS_VSCROLL, if (dy > 0) -1f else 1f)
+            }
+            val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(pointer), arrayOf(point),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+            try { (customView ?: view).dispatchGenericMotionEvent(event) } finally { event.recycle() }
+        } else moveCursorTo(cursorX + dx, cursorY + dy)
+        cursor.visibility = View.VISIBLE
+        cursor.bringToFront()
+    }
     private fun tapAtCursor() {
         if (view.width == 0 || view.height == 0) return
         val time = SystemClock.uptimeMillis()
         fun touch(action: Int, at: Long) = MotionEvent.obtain(time, at, action, cursorX, cursorY, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         val down = touch(MotionEvent.ACTION_DOWN, time)
         val up = touch(MotionEvent.ACTION_UP, time + 70)
-        try { view.dispatchTouchEvent(down); view.dispatchTouchEvent(up) }
+        try { (customView ?: view).dispatchTouchEvent(down); (customView ?: view).dispatchTouchEvent(up) }
         finally { down.recycle(); up.recycle() }
     }
     private fun fullscreen() { window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY }
-    private fun openNativePlayer(url: String?, referer: String?, cookie: String? = null) {
+    private fun recordStream(url: String?, referer: String?, cookie: String? = null, headers: Map<String, String> = emptyMap()) {
         if (url.isNullOrBlank() || !(url.startsWith("http://", true) || url.startsWith("https://", true))) return
-        var candidate = StreamCandidate(url, referer, cookie)
         val existing = candidates.indexOfFirst { it.url == url }
-        val isNew = existing == -1
-        var headersChanged = false
-        if (isNew) candidates += candidate
-        else {
-            val old = candidates[existing]
-            candidate = old.copy(
-                referer = referer?.takeIf { it.isNotBlank() } ?: old.referer,
-                cookie = cookie?.takeIf { it.isNotBlank() } ?: old.cookie
-            )
-            headersChanged = candidate != old
-            candidates[existing] = candidate
-            if (headersChanged) recovery.refreshed(url)
+        val old = candidates.getOrNull(existing) ?: previousScan[url]
+        val candidate = StreamCandidate(url,
+            referer?.takeIf { it.isNotBlank() } ?: old?.referer,
+            cookie?.takeIf { it.isNotBlank() } ?: old?.cookie,
+            HttpHeaders.merge(old?.headers.orEmpty(), headers))
+        if (existing == -1) {
+            candidates += candidate
+            streamsButton.text = getString(R.string.browser_streams, candidates.size)
+            updateStreamsButton()
+            streamsAdapter?.add(streamLabel(candidates.lastIndex, url))
+            streamsDialog?.setTitle(getString(R.string.browser_found, candidates.size))
+            Log.i("TVWebView", "Found streams: ${candidates.size}")
         }
-        if (isNew || headersChanged) webFallback = false
-        if (stopped || webFallback) return
-        if (nativePlayerView.visibility == View.VISIBLE) {
-            if (isNew) nativePlayer?.addMediaSource(mediaSource(candidate))
-            else if (headersChanged && existing == currentCandidate && nativePlayer?.playbackState != Player.STATE_READY) {
-                // A DOM source may arrive before its cookies. Retry the pending
-                // stream with the updated headers instead of exhausting a stale request.
-                closeNativePlayer(showCursor = false)
-                scheduleNativeRetry(existing)
+        else {
+            candidates[existing] = candidate
+        }
+    }
+    private fun streamLabel(index: Int, url: String): String {
+        val uri = Uri.parse(url)
+        return "${index + 1}. ${uri.host}\n${uri.path.orEmpty().takeLast(100)}"
+    }
+    private fun actionButton(click: () -> Unit) = Button(this).apply {
+        id = View.generateViewId()
+        visibility = View.GONE
+        isAllCaps = false
+        textSize = 15f
+        minHeight = dp(44)
+        setPadding(dp(18), 0, dp(18), 0)
+        backgroundTintList = null
+        fun style(focused: Boolean) {
+            setTextColor(if (focused) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(if (focused) 0xff79ead1.toInt() else 0xdc20242a.toInt())
+                setStroke(dp(1), if (focused) Color.WHITE else 0x55ffffff)
             }
-            else if (headersChanged && existing != currentCandidate) {
-                // Each item needs its own factory so cookies/referrer never
-                // leak from the first stream into another host's requests.
-                nativePlayer?.removeMediaItem(existing)
-                nativePlayer?.addMediaSource(existing, mediaSource(candidates[existing]))
-            }
+        }
+        style(false)
+        setOnFocusChangeListener { _, focused -> style(focused) }
+        setOnClickListener { click() }
+    }
+
+    private fun updateStreamsButton(controllerVisible: Boolean = nativePlayerView.isControllerFullyVisible) {
+        val player = nativePlayer
+        val controls = player != null && nativePlayerView.visibility == View.VISIBLE && controllerVisible
+        val showStreams = !direct && candidates.isNotEmpty() && (webPlayback == WebPlayback.ACTIVE || controls)
+        streamsButton.visibility = if (showStreams) View.VISIBLE else View.GONE
+        playerActions.visibility = if (showStreams || controls) View.VISIBLE else View.GONE
+        titleView.visibility = if (controls) View.VISIBLE else View.GONE
+        if (!controls || player == null) {
+            qualityButton.visibility = View.GONE
+            playerActions.background = null
             return
         }
-        if (pendingRetry != null || !recovery.canTry(url)) return
-        currentCandidate = candidates.indexOfFirst { it.url == url }
-        playCandidate()
+        playerActions.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xe6000000.toInt(), Color.TRANSPARENT))
+        val uri = Uri.parse(candidates.getOrNull(currentCandidate)?.url.orEmpty())
+        val name = pageTitle.ifBlank {
+            uri.lastPathSegment?.takeIf { it.contains('.') && !it.endsWith(".m3u8", true) && !it.endsWith(".mpd", true) }
+                ?: uri.host ?: getString(R.string.browser_video)
+        }
+        val height = player.videoFormat?.height ?: 0
+        titleView.text = listOfNotNull(if (player.isCurrentMediaItemLive) getString(R.string.browser_live) else null,
+            name, if (height > 0) "${height}p" else null).joinToString("  ·  ")
+        val tracks = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            .sumOf { group -> (0 until group.length).count { group.isTrackSupported(it) } }
+        qualityButton.text = getString(R.string.browser_quality)
+        qualityButton.visibility = if (tracks > 1) View.VISIBLE else View.GONE
     }
+
     private fun cancelNativeRetry() {
         pendingRetry?.let { playbackHandler.removeCallbacks(it) }
         pendingRetry = null
+    }
+    private fun showStreams() {
+        if (direct || streamsDialog?.isShowing == true) return
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice,
+            candidates.mapIndexed { index, candidate -> streamLabel(index, candidate.url) }.toMutableList())
+        streamsAdapter = adapter
+        streamsDialog = AlertDialog.Builder(this).setTitle(getString(R.string.browser_found, candidates.size))
+            .setSingleChoiceItems(adapter, currentCandidate) { dialog, index ->
+                candidates.getOrNull(index)?.let { candidate ->
+                    recovery.refreshed(candidate.url)
+                    webFallback = false
+                    closeNativePlayer(showCursor = false)
+                    currentCandidate = index
+                    playCandidate()
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton(getString(R.string.browser_close), null)
+            .setNeutralButton(getString(R.string.browser_refresh_streams), null)
+            .setPositiveButton(getString(R.string.browser_refresh_page)) { _, _ -> refreshStreams(reloadPage = true) }
+            .setOnKeyListener { _, key, event ->
+                if (key == KeyEvent.KEYCODE_BACK && backLongHandled) {
+                    if (event.action == KeyEvent.ACTION_UP) backLongHandled = false
+                    true
+                } else false
+            }
+            .create().also { dialog ->
+                dialog.setOnDismissListener {
+                    if (streamsDialog === dialog) {
+                        streamsDialog = null; streamsAdapter = null
+                    }
+                }
+                dialog.show()
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { refreshStreams(reloadPage = false) }
+            }
+    }
+    private fun refreshStreams(reloadPage: Boolean) {
+        cancelNativeRetry()
+        closeNativePlayer(showCursor = false)
+        previousScan = candidates.associateBy { it.url }
+        candidates.clear(); recovery.clear(); currentCandidate = -1
+        streamsAdapter?.clear()
+        streamsDialog?.setTitle(getString(R.string.browser_found, 0))
+        streamsButton.text = getString(R.string.browser_streams, 0)
+        pageGeneration++
+        if (webPlayback != WebPlayback.ACTIVE) {
+            webFallback = true
+            resumeWebPlayback()
+        } else if (reloadPage) {
+            val url = pageUrl ?: intent.dataString ?: return
+            pageScrollY = view.scrollY
+            hideWebFullscreen()
+            restoringPage = true
+            loadUrl(url)
+        } else command("scanSources")
+        updateStreamsButton()
+    }
+    private fun showQuality() {
+        val player = nativePlayer ?: return
+        val choices = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { group ->
+            (0 until group.length).filter { group.isTrackSupported(it) }.map { group to it }
+        }.sortedByDescending { (group, index) -> group.getTrackFormat(index).height }
+        val labels = listOf(getString(R.string.browser_auto)) + choices.map { (group, index) ->
+            val format = group.getTrackFormat(index)
+            val name = if (format.height > 0) "${format.height}p" else format.label ?: getString(R.string.browser_video)
+            if (format.bitrate > 0) getString(R.string.browser_bitrate, name, format.bitrate / 1000) else name
+        }
+        val selected = choices.indexOfFirst { (group, index) ->
+            player.trackSelectionParameters.overrides[group.mediaTrackGroup]?.trackIndices?.contains(index) == true
+        } + 1
+        playerDialog = AlertDialog.Builder(this).setTitle(getString(R.string.browser_quality_title))
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                if (nativePlayer === player) {
+                    val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    if (index > 0) {
+                        val (group, track) = choices[index - 1]
+                        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(track)))
+                    }
+                    player.trackSelectionParameters = builder.build()
+                }
+                dialog.dismiss()
+            }.setNegativeButton(getString(R.string.browser_close), null).show()
     }
     private fun scheduleNativeRetry(index: Int) {
         cancelNativeRetry()
@@ -226,99 +520,212 @@ class BrowserActivity : Activity() {
         }.also { playbackHandler.postDelayed(it, 1000) }
     }
     private fun resumeWebPlayback() {
-        extensionPort?.postMessage(JSONObject().put("type", "resumePage"))
+        if (direct || !::view.isInitialized || stopped || exiting) return
+        if (webPlayback == WebPlayback.ACTIVE) command("resumePage")
+        else {
+            // A detached MSE/blob player cannot be restored reliably by setting src.
+            // Reload the original page, retaining the request's explicit Referer.
+            val url = pageUrl ?: intent.dataString ?: return
+            restoringPage = true
+            webPlayback = WebPlayback.ACTIVE
+            view.visibility = View.VISIBLE
+            Log.i("TvPlayback", "Restoring web page")
+            loadUrl(url)
+        }
         view.requestFocus()
     }
+    private fun playbackHeaders(candidate: StreamCandidate): Map<String, String> {
+        val headers = HttpHeaders.merge(mapOf("user-agent" to browserUserAgent), candidate.headers)
+        if (!candidate.referer.isNullOrBlank()) headers.putIfAbsent("referer", candidate.referer)
+        if (!candidate.cookie.isNullOrBlank()) headers["cookie"] = candidate.cookie
+        return headers
+    }
     private fun mediaSource(candidate: StreamCandidate): MediaSource {
-        val headers = mutableMapOf("User-Agent" to GeckoSession.getDefaultUserAgent())
-        if (!candidate.referer.isNullOrBlank()) headers["Referer"] = candidate.referer
-        if (!candidate.cookie.isNullOrBlank()) headers["Cookie"] = candidate.cookie
-        val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers))
-        return factory.createMediaSource(MediaItem.fromUri(candidate.url))
+        val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setDefaultRequestProperties(playbackHeaders(candidate)))
+        val item = MediaItem.Builder().setUri(candidate.url)
+        when (Uri.parse(candidate.url).path?.trimEnd('/')?.substringAfterLast('.')?.lowercase()) {
+            "m3u8" -> item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            "mpd" -> item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        }
+        return factory.createMediaSource(item.build())
+    }
+    private fun releaseWebPage(): Boolean {
+        if (webPlayback == WebPlayback.RELEASING) return false
+        if (webPlayback == WebPlayback.ACTIVE) {
+            // pause() alone leaves MSE downloads and the hardware decoder alive.
+            // Navigating away releases the whole frame tree before Exo is created.
+            webPlayback = WebPlayback.RELEASING
+            pageScrollY = view.scrollY
+            if (!direct) pageTitle = view.title?.takeIf { it.isNotBlank() } ?: pageTitle
+            view.visibility = View.INVISIBLE
+            updateStreamsButton()
+            pageGeneration++
+            pagePlaying = false
+            hideWebFullscreen()
+            view.stopLoading()
+            view.loadUrl("about:blank")
+            Log.i("TvPlayback", "Unloading web page before native playback")
+            return false
+        }
+        return true
     }
     private fun playCandidate() {
         cancelNativeRetry()
-        val player = ExoPlayer.Builder(this).build()
+        playerDialog = null
+        if (stopped || exiting || currentCandidate !in candidates.indices || !releaseWebPage()) return
+        hideWebFullscreen()
+        val player = ExoPlayer.Builder(this)
+            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true).build()
         nativePlayer = player
         player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (nativePlayer !== player || stopped) return
-                if (playbackState == Player.STATE_READY) {
-                    // Keep the page available for recovery. Merely finding a URL
-                    // does not mean ExoPlayer can replace the site's own player.
-                    media?.pause()
-                    extensionPort?.postMessage(JSONObject().put("type", "pausePage"))
-                }
-            }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (nativePlayer === player) currentCandidate = player.currentMediaItemIndex
+            override fun onEvents(source: Player, events: Player.Events) {
+                if (nativePlayer === player && events.containsAny(Player.EVENT_TRACKS_CHANGED,
+                        Player.EVENT_VIDEO_SIZE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) updateStreamsButton()
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (nativePlayer !== player) return
                 Log.w("TvPlayback", "Native stream failed: ${error.errorCodeName}")
                 candidates.getOrNull(currentCandidate)?.let { recovery.failed(it.url) }
-                closeNativePlayer()
-                resumeWebPlayback()
-                val next = recovery.nextIndex(candidates.map { it.url }, currentCandidate)
+                closeNativePlayer(showCursor = false)
+                val next = currentCandidate.takeIf { index ->
+                    candidates.getOrNull(index)?.let { recovery.canTry(it.url) } == true
+                }
                 if (next != null) scheduleNativeRetry(next)
+                else if (direct) {
+                    playerDialog = AlertDialog.Builder(this@BrowserActivity)
+                        .setMessage(R.string.browser_playback_failed)
+                        .setPositiveButton(R.string.browser_retry) { _, _ ->
+                            recovery.clear()
+                            playCandidate()
+                        }
+                        .setNegativeButton(R.string.browser_close) { _, _ -> exitCompletely() }
+                        .setOnCancelListener { exitCompletely() }.show()
+                }
                 else {
-                    // Some streams work only in the web player. Leave it running
-                    // instead of treating a native-player failure as a page failure.
                     webFallback = true
+                    resumeWebPlayback()
                 }
             }
         })
         nativePlayerView.player = player
         nativePlayerView.visibility = View.VISIBLE
+        updateStreamsButton()
         nativePlayerView.requestFocus()
         cursor.visibility = View.GONE
         fullscreen()
-        player.setMediaSources(candidates.map { mediaSource(it) }, currentCandidate, C.TIME_UNSET)
+        player.setMediaSource(mediaSource(candidates[currentCandidate]))
         player.prepare()
         player.play()
+        showNativeControls()
     }
     private fun closeNativePlayer(showCursor: Boolean = true) {
         val oldPlayer = nativePlayer
         nativePlayer = null
+        playerDialog?.dismiss()
+        playerDialog = null
         nativePlayerView.player = null
         oldPlayer?.release()
         nativePlayerView.visibility = View.GONE
+        updateStreamsButton()
         if (showCursor && !pagePlaying) cursor.visibility = View.VISIBLE
     }
     private fun pauseAllMedia() {
         nativePlayer?.pause()
-        media?.pause()
-        extensionPort?.postMessage(JSONObject().put("type", "pausePage"))
+        command("pausePage")
     }
     private fun showNativeControls() {
         nativePlayerView.showController()
-        // This is Exo's own control, not an extra Android button. It receives
-        // ordinary D-pad focus, so left/right and OK work exactly as expected.
         nativePlayerView.post {
-            nativePlayerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+            if (!exiting && nativePlayer != null) nativePlayerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
         }
     }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // ExoPlayer owns the complete D-pad UX. No custom buttons sit above it.
-        if (nativePlayerView.visibility == View.VISIBLE) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-                exitCompletely()
-                return true
+        if (direct && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) exitCompletely()
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                backLongHandled = false
+                playbackHandler.postDelayed(longBack, ViewConfiguration.getLongPressTimeout().toLong())
+            } else if (event.action == KeyEvent.ACTION_DOWN && event.isLongPress && !backLongHandled) {
+                playbackHandler.removeCallbacks(longBack)
+                longBack.run()
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                playbackHandler.removeCallbacks(longBack)
+                if (!backLongHandled && !event.isCanceled) goBack()
+                backLongHandled = false
             }
-            // GeckoView used to retain focus behind Exo. Down reveals Exo's own
-            // controller and focuses its Play/Pause button.
-            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            showStreams()
+            return true
+        }
+        if (nativePlayerView.visibility == View.VISIBLE) {
+            val player = nativePlayer ?: return super.dispatchKeyEvent(event)
+            val key = event.keyCode
+            val down = event.action == KeyEvent.ACTION_DOWN
+            val playFocused = currentFocus?.id == androidx.media3.ui.R.id.exo_play_pause
+            val hidden = !nativePlayerView.isControllerFullyVisible
+            if (hidden || playFocused || currentFocus == nativePlayerView) {
+                when (key) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        if (down && event.repeatCount == 0) {
+                            when {
+                                player.playbackState == Player.STATE_ENDED -> {
+                                    player.seekToDefaultPosition()
+                                    player.play()
+                                }
+                                player.playWhenReady -> player.pause()
+                                else -> player.play()
+                            }
+                            showNativeControls()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (down) {
+                            if (player.isCurrentMediaItemSeekable && event.repeatCount % 3 == 0) {
+                                if (key == KeyEvent.KEYCODE_DPAD_LEFT) player.seekBack() else player.seekForward()
+                            }
+                            showNativeControls()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (down) {
+                            nativePlayerView.showController()
+                            updateStreamsButton(true)
+                            if (!qualityButton.requestFocus() && !streamsButton.requestFocus()) showNativeControls()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (down && event.repeatCount == 0) {
+                            if (hidden) showNativeControls()
+                            else nativePlayerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.requestFocus()
+                        }
+                        return true
+                    }
+                }
+            }
+            if (down && ((playerActions.hasFocus() && key == KeyEvent.KEYCODE_DPAD_DOWN) ||
+                    (!playerActions.hasFocus() && key == KeyEvent.KEYCODE_DPAD_UP))) {
                 showNativeControls()
                 return true
             }
             return super.dispatchKeyEvent(event)
         }
-        // Until Gecko reports active media, let GeckoView receive both DOWN and UP.
-        // Forwarding only onKeyDown makes many iframe players ignore the remote as an
-        // incomplete click/keyboard gesture.
-        val active = media?.isActive == true || pagePlaying
-        if (!active && event.action == KeyEvent.ACTION_DOWN) {
-            val step = dp(56).toFloat()
+        if (direct || webPlayback != WebPlayback.ACTIVE) return super.dispatchKeyEvent(event)
+        // Web playback never takes navigation keys away from the page cursor.
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val step = dp(when {
+                event.repeatCount >= 16 -> 24
+                event.repeatCount >= 6 -> 16
+                else -> 8
+            }).toFloat()
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER -> { tapAtCursor(); return true }
                 KeyEvent.KEYCODE_DPAD_LEFT -> { moveCursor(-step, 0f); return true }
@@ -327,51 +734,70 @@ class BrowserActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { moveCursor(0f, step); return true }
             }
         }
-        if (!active && event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-
-        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER -> { toggle(); true }
-            KeyEvent.KEYCODE_BACK -> when {
-                nativePlayerView.visibility == View.VISIBLE -> { closeNativePlayer(); true }
-                else -> super.dispatchKeyEvent(event)
-            }
-            else -> super.dispatchKeyEvent(event)
-        }
+        return super.dispatchKeyEvent(event)
+    }
+    private fun goBack() {
+        if (direct) { exitCompletely(); return }
+        if (webPlayback != WebPlayback.ACTIVE || nativePlayer != null || pendingRetry != null) {
+            cancelNativeRetry()
+            closeNativePlayer(showCursor = false)
+            webFallback = true
+            resumeWebPlayback()
+        } else exitCompletely()
     }
     override fun onStart() {
         super.onStart()
         stopped = false
-        if (nativePlayer == null) resumeWebPlayback()
+        if (::view.isInitialized) { view.onResume(); view.resumeTimers() }
+        if (resumeNativeOnStart) nativePlayer?.play()
+        resumeNativeOnStart = false
+        if (nativePlayer == null && playerDialog?.isShowing != true && webPlayback != WebPlayback.RELEASING) {
+            if (direct || (webPlayback == WebPlayback.RELEASED && !webFallback)) playCandidate()
+            else resumeWebPlayback()
+        }
     }
     override fun onStop() {
         stopped = true
+        playbackHandler.removeCallbacks(longBack)
+        resumeNativeOnStart = nativePlayer?.playWhenReady == true
         cancelNativeRetry()
         pauseAllMedia()
+        if (::view.isInitialized) { view.onPause(); view.pauseTimers() }
         super.onStop()
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        exitCompletely()
+        goBack()
     }
     private fun exitCompletely() {
         if (exiting) return
         exiting = true
-        cancelNativeRetry()
-        pauseAllMedia()
-        closeNativePlayer(showCursor = false)
-        if (::session.isInitialized) session.close()
-        synchronized(BrowserActivity::class.java) {
-            sharedRuntime?.shutdown()
-            sharedRuntime = null
+        playerDialog?.dismiss()
+        try {
+            playbackHandler.removeCallbacks(longBack)
+            streamsDialog?.dismiss()
+            cancelNativeRetry()
+            pauseAllMedia()
+            if (::nativePlayerView.isInitialized) closeNativePlayer(showCursor = false)
+            hideWebFullscreen()
+            if (::view.isInitialized) {
+                view.stopLoading(); view.removeJavascriptInterface("TVLink")
+                root.removeView(view); view.destroy()
+            }
+        } finally {
+            try { finishAndRemoveTask() } finally { terminateBrowserProcess() }
         }
-        finishAndRemoveTask()
-        // This app has no launcher and no useful background work. Gecko allocates
-        // a large native heap, so remove the otherwise-cacheable process as well.
-        // Do this synchronously. Once the task is removed Android TV may cache
-        // the app and stop dispatching delayed callbacks, leaving Gecko's tab/GPU
-        // processes resident indefinitely.
-        Process.killProcess(Process.myPid())
     }
-    override fun onDestroy() { cancelNativeRetry(); closeNativePlayer(); if (::session.isInitialized && !exiting) session.close(); super.onDestroy() }
+    private fun terminateBrowserProcess() {
+        // Never terminate the foreground receiver if a manifest is misconfigured.
+        if (android.app.Application.getProcessName() == "$packageName:browser") Process.killProcess(Process.myPid())
+    }
+    override fun onDestroy() {
+        playbackHandler.removeCallbacks(longBack)
+        streamsDialog?.dismiss()
+        cancelNativeRetry(); if (::nativePlayerView.isInitialized) closeNativePlayer()
+        if (::view.isInitialized && !exiting) { view.stopLoading(); view.removeJavascriptInterface("TVLink"); view.destroy() }
+        playerDialog?.dismiss()
+        super.onDestroy()
+    }
 }

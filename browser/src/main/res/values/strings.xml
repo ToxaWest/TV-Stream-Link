@@ -1,1 +1,18 @@
-<resources><string name="app_name">TV Link Browser</string></resources>
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="tv_link_browser_name">TV Link Browser</string>
+    <string name="browser_streams">Streams (%1$d)</string>
+    <string name="browser_found">Streams found (%1$d)</string>
+    <string name="browser_quality">Quality</string>
+    <string name="browser_load_error">Could not load the page</string>
+    <string name="browser_close">Close</string>
+    <string name="browser_refresh_streams">Refresh streams</string>
+    <string name="browser_refresh_page">Reload page</string>
+    <string name="browser_auto">Automatic</string>
+    <string name="browser_video">Video</string>
+    <string name="browser_bitrate">%1$s · %2$d kbps</string>
+    <string name="browser_quality_title">Video quality</string>
+    <string name="browser_playback_failed">Could not play this video</string>
+    <string name="browser_retry">Retry</string>
+    <string name="browser_live">LIVE</string>
+</resources>

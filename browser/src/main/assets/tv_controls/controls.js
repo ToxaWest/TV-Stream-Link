@@ -1,19 +1,80 @@
 // Runs in every frame, including cross-origin player iframes.
 (() => {
+  if (window.__tvControlsInstalled) return;
+  window.__tvControlsInstalled = true;
   const notifyNative = (type, extra = {}) => {
-    try { browser.runtime.sendNativeMessage('tvcontrols', { type, frame: location.href, ...extra }); } catch (_) {}
+    try { window.TVLink.postMessage(JSON.stringify({ type, frame: location.href, ...extra })); } catch (_) {}
   };
-  const controlPort = browser.runtime.connect({ name: 'frame-control' });
   let nativePlayback = false;
   let lastPlayingMedia = null;
-  controlPort.onMessage.addListener((message) => {
-    if (message?.type === 'pausePage') {
+  const roots = new Set([document]);
+  const observers = new Map();
+  const changed = new Set();
+  let sweepPending = false;
+  const discoverRoots = (node) => {
+    if (node.shadowRoot) watchRoot(node.shadowRoot);
+    node.querySelectorAll?.('*').forEach(el => { if (el.shadowRoot) watchRoot(el.shadowRoot); });
+  };
+  const queueSweep = (node) => {
+    changed.add(node);
+    if (sweepPending) return;
+    sweepPending = true;
+    setTimeout(() => {
+      sweepPending = false;
+      const nodes = Array.from(changed); changed.clear();
+      nodes.forEach(node => { discoverRoots(node); clearClickTraps(node); });
+    }, 100);
+  };
+  const watchRoot = (root) => {
+    if (observers.has(root)) return;
+    roots.add(root);
+    const observer = new MutationObserver(records => records.forEach(record => {
+      record.addedNodes.forEach(node => { if (node.querySelectorAll) queueSweep(node); });
+    }));
+    observers.set(root, observer);
+    observer.observe(root, {childList: true, subtree: true});
+    discoverRoots(root);
+    clearClickTraps(root);
+  };
+  // Cache roots rather than walking the whole DOM on every source report.
+  const all = (selector) => {
+    const found = [];
+    for (const root of roots) {
+      if (root.host && !root.host.isConnected) {
+        observers.get(root)?.disconnect(); observers.delete(root); roots.delete(root);
+      } else found.push(...root.querySelectorAll(selector));
+    }
+    return found;
+  };
+  window.__tvControl = (type) => {
+    if (type === 'pausePage') {
       nativePlayback = true;
-      document.querySelectorAll('video, audio').forEach((media) => media.pause());
-    } else if (message?.type === 'resumePage') {
+      all('video, audio').forEach((media) => media.pause());
+    } else if (type === 'resumePage') {
       nativePlayback = false;
       const media = lastPlayingMedia?.isConnected ? lastPlayingMedia : videos()[0];
       if (media) media.play().catch(() => {});
+    } else if (type === 'toggle') {
+      const media = videos()[0];
+      if (media && !media.paused) media.pause(); else playBest(true);
+    } else if (type === 'scanSources') {
+      reportSources();
+      // Re-read resources already observed in this frame, including MSE manifests.
+      if (typeof performance !== 'undefined') {
+        performance.getEntriesByType('resource').forEach(({name}) => {
+          if (/^https?:\/\//i.test(name) && /\.(m3u8|mpd|mp4)(?:$|[?#])/i.test(name)) {
+            notifyNative('resource', {url: name});
+          }
+        });
+      }
+    }
+    all('iframe, frame').forEach((frame) => {
+      try { frame.contentWindow.postMessage({ tvLinkControl: type }, '*'); } catch (_) {}
+    });
+  };
+  window.addEventListener('message', (event) => {
+    if (event.source === window.parent && ['pausePage', 'resumePage', 'toggle', 'scanSources'].includes(event.data?.tvLinkControl)) {
+      window.__tvControl(event.data.tvLinkControl);
     }
   });
 
@@ -36,15 +97,18 @@
     return r.width > 24 && r.height > 24 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity || 1) > 0;
   };
 
-  const clearClickTraps = () => {
-    document.querySelectorAll('#localpp, [id*="popup" i], [id*="overlay" i]').forEach((el) => {
+  const clearClickTraps = (scope = document) => {
+    const selector = '#localpp, [id*="popup" i], [id*="overlay" i]';
+    const candidates = Array.from(scope.querySelectorAll(selector));
+    if (scope.matches?.(selector)) candidates.push(scope);
+    candidates.forEach((el) => {
       const s = getComputedStyle(el);
       const z = Number.parseInt(s.zIndex, 10);
       if (el.id === 'localpp' || (Number.isFinite(z) && z > 100000 && (s.position === 'absolute' || s.position === 'fixed'))) el.remove();
     });
   };
 
-  const videos = () => Array.from(document.querySelectorAll('video')).filter(visible)
+  const videos = () => all('video').filter(visible)
     .sort((a, b) => (b.getBoundingClientRect().width * b.getBoundingClientRect().height) - (a.getBoundingClientRect().width * a.getBoundingClientRect().height));
 
   const clickLikeRemote = (el) => {
@@ -56,9 +120,9 @@
     el.dispatchEvent(new MouseEvent('click', options));
   };
 
-  const playerButton = () => Array.from(document.querySelectorAll(
+  const playerButton = () => all(
     'button, [role="button"], input[type="button"], input[type="submit"], [class*="play" i], [id*="play" i], [aria-label*="play" i]'
-  )).filter(visible).find((el) => /play|start|watch|запуск|воспроиз/i.test(
+  ).filter(visible).find((el) => /play|start|watch|запуск|воспроиз/i.test(
     `${el.textContent} ${el.getAttribute('aria-label')} ${el.value} ${el.className} ${el.id}`
   ));
 
@@ -67,12 +131,12 @@
     clearClickTraps();
     const video = videos()[0];
     if (video) {
-      video.muted = false;
+      if (allowSyntheticClick) video.muted = false;
       const result = video.play();
       if (result) result.catch(() => {});
       // Fullscreen is allowed only during a genuine key gesture; this handler is one.
       const full = video.requestFullscreen || video.webkitRequestFullscreen;
-      if (full) try { full.call(video); } catch (_) {}
+      if (full && allowSyntheticClick) try { full.call(video)?.catch(() => {}); } catch (_) {}
       return true;
     }
     const candidate = playerButton();
@@ -84,8 +148,7 @@
     if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'MediaPlayPause') return;
     if (playBest(true)) { event.preventDefault(); event.stopPropagation(); }
   }, true);
-  // Gecko's MediaSession callback is not emitted by every custom iframe player.
-  // Native messaging gives the TV shell the authoritative HTML5 play/pause signal.
+  // Report playback from every frame to the TV shell.
   document.addEventListener('play', (event) => {
     if (nativePlayback) { event.target.pause(); return; }
     lastPlayingMedia = event.target;
@@ -96,10 +159,17 @@
   document.addEventListener('canplay', reportSources, true);
   document.addEventListener('fullscreenchange', () => notifyNative(document.fullscreenElement ? 'fullscreen' : 'windowed'), true);
 
-  const observer = new MutationObserver(clearClickTraps);
   const start = () => {
-    clearClickTraps();
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    watchRoot(document);
+    // A component may attach its shadow root after its host is already connected.
+    if (typeof Element !== 'undefined' && Element.prototype.attachShadow) {
+      const attachShadow = Element.prototype.attachShadow;
+      Element.prototype.attachShadow = function(options) {
+        const root = attachShadow.call(this, options);
+        if (options.mode === 'open') watchRoot(root);
+        return root;
+      };
+    }
     setInterval(reportSources, 2000);
     // Sites that permit autoplay will start without a remote click; failures are harmless.
     setTimeout(() => playBest(false), 900);

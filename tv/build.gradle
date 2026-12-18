@@ -3,9 +3,11 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+apply from: rootProject.file('gradle/release-signing.gradle')
+
 android {
     namespace 'com.acestreamtvlink.tv'
-    compileSdk 34
+    compileSdk 35
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -15,11 +17,23 @@ android {
         applicationId 'com.acestreamtvlink.tv'
         minSdk 28
         targetSdk 28
-        versionCode 5
-        versionName '1.2.0'
+        versionCode 17
+        versionName '1.4.1'
     }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.release
+        }
+    }
+    // Distributed as a sideloaded APK, not through Google Play.
+    lint { disable 'ExpiredTargetSdkVersion' }
 }
 
 dependencies {
+    implementation project(':core')
+    implementation project(':browser')
     implementation 'androidx.core:core-ktx:1.12.0'
 }

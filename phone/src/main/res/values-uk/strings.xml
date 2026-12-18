@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TV Stream Link</string>
+    <string name="settings">Налаштування</string>
+    <string name="choose_tv">Вибрати TV</string>
+    <string name="searching">Пошук…</string>
+    <string name="link">Посилання</string>
+    <string name="link_hint">Вставте посилання або ID AceStream</string>
+    <string name="paste">Вставити посилання</string>
+    <string name="clear">Очистити посилання</string>
+    <string name="source_page">Сторінка-джерело</string>
+    <string name="source_hint">Адреса джерела · необов’язково</string>
+    <string name="send_tv">Надіслати на TV</string>
+    <string name="sending">Надсилання…</string>
+    <string name="error_link_engine">Перевірте посилання або налаштування AceStream</string>
+    <string name="error_http_url">Введіть коректну HTTP(S)-адресу</string>
+    <string name="error_tv_not_found">TV не знайдено. Виберіть телевізор або перевірте Wi-Fi.</string>
+    <string name="error_tv_connection">Не вдалося з’єднатися з TV</string>
+    <string name="tv">TV</string>
+    <string name="ace_stream">AceStream</string>
+    <string name="search_again">Шукати знову</string>
+    <string name="enter_address">Ввести адресу</string>
+    <string name="no_tvs">Телевізорів не знайдено</string>
+    <string name="tv_address">Адреса TV</string>
+    <string name="save">Зберегти</string>
+    <string name="error_tv_address">Введіть адресу TV</string>
+    <string name="engine_host">Адреса рушія</string>
+    <string name="port">Порт</string>
+    <string name="hlc">HLC</string>
+    <string name="transcode_audio">Перекодовувати аудіо в AAC</string>
+    <string name="keep_mp3">Не перекодовувати MP3</string>
+    <string name="only_ac3">Перекодовувати лише AC3</string>
+    <string name="audio_language">Мова аудіо · 3 літери</string>
+    <string name="audio_options">Параметри аудіо</string>
+    <string name="error_engine_host">Введіть адресу рушія</string>
+    <string name="error_port">Введіть коректний порт</string>
+    <string name="error_language">Використайте трилітерний код мови</string>
+    <string name="sent_to">Надіслано на %1$s</string>
+    <string name="tv_http_error">TV повернув HTTP %1$d</string>
+    <string name="tv_address_hint">IP або ім’я TV:%1$d</string>
+    <string name="sent_tv">Надіслано на TV</string>
+    <string name="error_unsupported_link">Непідтримуване посилання</string>
+    <string-array name="stream_formats">
+        <item>HLS</item>
+        <item>HTTP-потік</item>
+    </string-array>
+</resources>

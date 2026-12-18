@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="tv_link_browser_name">Браузер TV Link</string>
+    <string name="browser_streams">Потоки (%1$d)</string>
+    <string name="browser_found">Знайдені потоки (%1$d)</string>
+    <string name="browser_quality">Якість</string>
+    <string name="browser_load_error">Не вдалося завантажити сторінку</string>
+    <string name="browser_close">Закрити</string>
+    <string name="browser_refresh_streams">Оновити потоки</string>
+    <string name="browser_refresh_page">Оновити сторінку</string>
+    <string name="browser_auto">Автоматично</string>
+    <string name="browser_video">Відео</string>
+    <string name="browser_bitrate">%1$s · %2$d кбіт/с</string>
+    <string name="browser_quality_title">Якість відео</string>
+    <string name="browser_playback_failed">Не вдалося відтворити відео</string>
+    <string name="browser_retry">Повторити</string>
+    <string name="browser_live">НАЖИВО</string>
+</resources>

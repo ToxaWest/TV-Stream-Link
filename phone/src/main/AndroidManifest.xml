@@ -2,26 +2,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <application android:allowBackup="true" android:icon="@drawable/ic_tv_stream_link" android:roundIcon="@drawable/ic_tv_stream_link" android:label="@string/app_name" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">
+    <application android:allowBackup="true" android:icon="@drawable/ic_tv_stream_link" android:roundIcon="@drawable/ic_tv_stream_link" android:label="@string/app_name" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".PlayShareActivity" android:exported="true" android:label="@string/share_play" android:theme="@android:style/Theme.NoDisplay">
+        <activity android:name=".DirectShareActivity" android:exported="true" android:label="@string/send_tv" android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="acestream" /></intent-filter>
-        </activity>
-        <activity android:name=".BrowserShareActivity" android:exported="true" android:label="@string/share_open" android:theme="@android:style/Theme.NoDisplay">
-            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
-        </activity>
-        <activity android:name=".ParseActivity" android:exported="true" android:label="@string/share_parse">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="text/uri-list" />
-            </intent-filter>
         </activity>
     </application>
 </manifest>

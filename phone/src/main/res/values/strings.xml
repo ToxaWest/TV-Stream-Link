@@ -1,1 +1,47 @@
-<resources><string name="app_name">TV Stream Link</string><string name="share_play">Play on TV</string><string name="share_open">Open in TV Browser</string><string name="share_parse">Parse and play</string></resources>
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TV Stream Link</string>
+    <string name="settings">Settings</string>
+    <string name="choose_tv">Choose TV</string>
+    <string name="searching">Searching…</string>
+    <string name="link">Link</string>
+    <string name="link_hint">Paste a link or AceStream ID</string>
+    <string name="paste">Paste link</string>
+    <string name="clear">Clear link</string>
+    <string name="source_page">Source page</string>
+    <string name="source_hint">Source URL · optional</string>
+    <string name="send_tv">Send to TV</string>
+    <string name="sending">Sending…</string>
+    <string name="error_link_engine">Check the link or AceStream settings</string>
+    <string name="error_http_url">Enter a valid HTTP(S) URL</string>
+    <string name="error_tv_not_found">TV not found. Choose a TV or check Wi-Fi.</string>
+    <string name="error_tv_connection">Could not connect to the TV</string>
+    <string name="tv">TV</string>
+    <string name="ace_stream">AceStream</string>
+    <string name="search_again">Search again</string>
+    <string name="enter_address">Enter address</string>
+    <string name="no_tvs">No TVs found</string>
+    <string name="tv_address">TV address</string>
+    <string name="save">Save</string>
+    <string name="error_tv_address">Enter a TV address</string>
+    <string name="engine_host">Engine host</string>
+    <string name="port">Port</string>
+    <string name="hlc">HLC</string>
+    <string name="transcode_audio">Transcode audio to AAC</string>
+    <string name="keep_mp3">Do not transcode MP3</string>
+    <string name="only_ac3">Transcode AC3 only</string>
+    <string name="audio_language">Audio language · 3 letters</string>
+    <string name="audio_options">Audio options</string>
+    <string name="error_engine_host">Enter an engine host</string>
+    <string name="error_port">Enter a valid port</string>
+    <string name="error_language">Use a three-letter language code</string>
+    <string name="sent_to">Sent to %1$s</string>
+    <string name="tv_http_error">TV returned HTTP %1$d</string>
+    <string name="tv_address_hint">TV IP or host:%1$d</string>
+    <string name="sent_tv">Sent to TV</string>
+    <string name="error_unsupported_link">Unsupported link</string>
+    <string-array name="stream_formats">
+        <item>HLS</item>
+        <item>HTTP stream</item>
+    </string-array>
+</resources>

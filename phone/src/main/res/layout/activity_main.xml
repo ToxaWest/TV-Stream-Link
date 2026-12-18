@@ -1,0 +1,50 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true"
+    android:background="@color/background" android:scrollbars="none" android:clipToPadding="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="12dp" android:paddingBottom="32dp"
+        android:focusableInTouchMode="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:gravity="center_vertical">
+            <TextView style="@style/BodyText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/app_name" android:textSize="22sp" android:fontFamily="sans-serif-medium" android:letterSpacing="-0.03" />
+            <ImageButton android:id="@+id/settings" style="@style/IconButton" android:layout_width="48dp" android:layout_height="48dp"
+                android:src="@drawable/ic_more" android:contentDescription="@string/settings" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/device_button" android:layout_width="match_parent" android:layout_height="52dp"
+            android:layout_marginTop="8dp" android:background="@drawable/bg_chip" android:paddingStart="18dp" android:paddingEnd="16dp"
+            android:gravity="center_vertical" android:clickable="true" android:focusable="true" android:contentDescription="@string/choose_tv">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_tv" android:tint="@color/text_primary" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/device_name" style="@style/BodyText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="12dp" android:text="@string/choose_tv" android:maxLines="1" android:ellipsize="end" android:fontFamily="sans-serif-medium" />
+            <View android:id="@+id/device_status" android:layout_width="7dp" android:layout_height="7dp" android:layout_marginEnd="12dp" android:background="@drawable/status_dot" android:importantForAccessibility="no" />
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron" android:tint="@color/text_secondary" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+            android:background="@drawable/bg_card" android:orientation="vertical" android:padding="20dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center_vertical">
+                <TextView style="@style/BodyText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:text="@string/link" android:textSize="13sp" android:textColor="@color/text_secondary" android:fontFamily="sans-serif-medium" />
+                <ImageButton android:id="@+id/clear_link" style="@style/IconButton" android:layout_width="48dp" android:layout_height="48dp"
+                    android:src="@drawable/ic_close" android:contentDescription="@string/clear" android:visibility="gone" />
+                <ImageButton android:id="@+id/paste_link" style="@style/IconButton" android:layout_width="48dp" android:layout_height="48dp"
+                    android:src="@drawable/ic_paste" android:contentDescription="@string/paste" />
+            </LinearLayout>
+            <EditText android:id="@+id/link_input" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="116dp" android:minLines="3" android:maxLines="5" android:gravity="top|start"
+                android:background="@null" android:padding="0dp" android:textSize="19sp" android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary" android:hint="@string/link_hint" android:inputType="textUri|textMultiLine|textNoSuggestions" android:importantForAutofill="no" />
+            <TextView android:id="@+id/source_toggle" style="@style/BodyText" android:layout_width="match_parent" android:layout_height="48dp"
+                android:gravity="center_vertical" android:text="@string/source_page" android:textSize="13sp" android:textColor="@color/text_secondary"
+                android:drawableEnd="@drawable/ic_chevron" android:drawableTint="@color/text_secondary"
+                android:background="@drawable/bg_touch" android:clickable="true" android:focusable="true" />
+            <EditText android:id="@+id/source_input" android:layout_width="match_parent" android:layout_height="48dp"
+                android:visibility="gone" android:singleLine="true" android:inputType="textUri" android:hint="@string/source_hint"
+                android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:textSize="14sp" android:importantForAutofill="no" />
+            <Button android:id="@+id/send" style="@style/ActionButton" android:layout_width="match_parent" android:layout_height="56dp"
+                android:layout_marginTop="16dp" android:text="@string/send_tv" />
+        </LinearLayout>
+        <TextView android:id="@+id/status" style="@style/BodyText" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:paddingStart="8dp" android:paddingEnd="8dp" android:textSize="13sp"
+            android:visibility="gone" android:accessibilityLiveRegion="polite" />
+    </LinearLayout>
+</ScrollView>

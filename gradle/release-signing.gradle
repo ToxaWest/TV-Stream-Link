@@ -1,0 +1,28 @@
+// Local-only credentials, shared by both application modules. No debug fallback.
+def localSigning = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localSigning.load(it) }
+def credential = { envName, property -> System.getenv(envName) ?: localSigning.getProperty(property) }
+def signingValues = [
+    storeFile: credential('TV_LINK_KEYSTORE', 'release.storeFile'),
+    keyAlias: credential('TV_LINK_KEY_ALIAS', 'release.keyAlias'),
+    storePassword: credential('TV_LINK_STORE_PASSWORD', 'release.storePassword'),
+    keyPassword: credential('TV_LINK_KEY_PASSWORD', 'release.keyPassword')
+]
+android.signingConfigs.create('release') {
+    if (signingValues.values().every { it }) {
+        storeFile rootProject.file(signingValues.storeFile)
+        keyAlias signingValues.keyAlias
+        storePassword signingValues.storePassword
+        keyPassword signingValues.keyPassword
+    }
+}
+def validateKey = tasks.register('checkReleaseSigning') {
+    doLast {
+        if (!signingValues.values().every { it }) {
+            throw new GradleException('Release signing is not configured. Set TV_LINK_KEYSTORE, TV_LINK_KEY_ALIAS, TV_LINK_STORE_PASSWORD and TV_LINK_KEY_PASSWORD, or release.* in local.properties. Use the original key for updates.')
+        }
+        if (!rootProject.file(signingValues.storeFile).isFile()) throw new GradleException('The configured release keystore does not exist.')
+    }
+}
+tasks.configureEach { if (name == 'preReleaseBuild') dependsOn(validateKey) }
