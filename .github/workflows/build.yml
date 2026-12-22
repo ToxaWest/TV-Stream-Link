@@ -1,0 +1,99 @@
+name: build
+# Every push is tested and built. A push to main with a version that is not released yet also
+# prepares a draft release with the signed APKs. Publishing it creates the tag; nothing is built again.
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  # The certificate of all earlier APKs. With another key Android refuses to update the apps.
+  CERTIFICATE: 63ece951dbd1cdf0cbef1354c3c911baa7f90aafcad25ad6f584bbe745d2f0c2
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - run: node --test browser/src/test/js/*.cjs
+      - run: ./gradlew --no-daemon :core:test :browser:testDebugUnitTest :phone:assembleDebug :tv:assembleDebug
+
+      # Pull requests from forks have no access to the key.
+      - name: Build signed APKs
+        if: github.event_name == 'push'
+        run: |
+          printf %s "$KEYSTORE_BASE64" | base64 --decode > "$TV_LINK_KEYSTORE"
+          trap 'rm -f "$TV_LINK_KEYSTORE"' EXIT
+          ./gradlew --no-daemon :phone:assembleRelease :tv:assembleRelease
+          mkdir out
+          cp {phone,tv}/build/outputs/apk/release/*-release.apk out/
+          zip -q out/mapping.zip {phone,tv}/build/outputs/mapping/release/mapping.txt
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TV_LINK_KEYSTORE_BASE64 }}
+          TV_LINK_KEYSTORE: ${{ runner.temp }}/release.keystore
+          TV_LINK_KEY_ALIAS: ${{ secrets.TV_LINK_KEY_ALIAS }}
+          TV_LINK_STORE_PASSWORD: ${{ secrets.TV_LINK_STORE_PASSWORD }}
+          TV_LINK_KEY_PASSWORD: ${{ secrets.TV_LINK_KEY_PASSWORD }}
+
+      - name: Check the key and the version
+        id: check
+        if: github.event_name == 'push'
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          fail() { echo "::error::$1"; exit 1; }
+          field() { "$tools/aapt2" dump badging "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p"; }
+          for apk in out/*.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | tee certs.txt
+            grep -q "SHA-256 digest: $CERTIFICATE" certs.txt || fail "$apk is not signed with the key of the earlier releases"
+          done
+          version=$(field out/tv-release.apk versionName)
+          code=$(field out/tv-release.apk versionCode)
+          [ "$version $code" = "$(field out/phone-release.apk versionName) $(field out/phone-release.apk versionCode)" ] ||
+            fail "phone and tv have different versions"
+          release=false
+          if [ "$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "::notice::$version is already released. Raise versionName and versionCode in phone and tv for the next release."
+          else
+            last=$(gh release view --json tagName --jq .tagName)
+            gh release download "$last" --pattern tv-release.apk --dir last
+            [ "$code" -gt "$(field last/tv-release.apk versionCode)" ] || fail "versionCode $code is not higher than in $last"
+            release=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with: { name: apk, path: out, if-no-files-found: error }
+
+  draft:
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.release == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: apk, path: out }
+      - run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release edit "$VERSION" --target "$GITHUB_SHA"
+          else
+            gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+          fi
+          gh release upload "$VERSION" out/* --clobber
+        env:
+          VERSION: ${{ needs.build.outputs.version }}

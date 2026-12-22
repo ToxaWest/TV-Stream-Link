@@ -149,7 +149,15 @@ release.keyPassword=your-key-password
 
 Environment variables take precedence. Missing credentials stop a release build; there is no automatic debug-key fallback. Use the same original key as earlier APKs to preserve update compatibility, including if those APKs were signed with a debug keystore. Moving the configuration does not require changing that key.
 
-Publish `phone-release.apk` and `tv-release.apk` as GitHub Release assets. Keep each app module's `build/outputs/mapping/release/mapping.txt` with the corresponding release for decoding crash reports. APKs, build outputs and signing material are ignored by Git; do not commit them to the repository.
+### Releasing
+
+GitHub Actions tests and builds every push to `main` and `dev`, with the signing key from the repository secrets `TV_LINK_KEYSTORE_BASE64`, `TV_LINK_KEY_ALIAS`, `TV_LINK_STORE_PASSWORD` and `TV_LINK_KEY_PASSWORD`. It fails if the key differs from the one of the earlier releases.
+
+1. Raise `versionName` and `versionCode` in both `phone/build.gradle` and `tv/build.gradle`.
+2. Push to `main`. When the build ends, a draft release with the APKs is on the Releases page.
+3. Check the notes and publish it. The tag is created then.
+
+To release by hand, publish `phone-release.apk` and `tv-release.apk` as GitHub Release assets. Keep each app module's `build/outputs/mapping/release/mapping.txt` with the corresponding release for decoding crash reports. APKs, build outputs and signing material are ignored by Git; do not commit them to the repository.
 
 ## LAN API
 
