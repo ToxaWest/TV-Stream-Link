@@ -391,7 +391,7 @@ class BrowserActivity : Activity() {
     }
     /** The cursor may leave the page only to reach the button above it. */
     private fun underStreamsButton() = streamsButton.isShown &&
-        cursorX.toInt() in (playerActions.left + streamsButton.left)..(playerActions.left + streamsButton.right)
+        cursorX >= playerActions.left + streamsButton.left
     private fun tapAtCursor() {
         if (view.width == 0 || view.height == 0) return
         if (underStreamsButton() && cursorY.toInt() in
@@ -667,8 +667,8 @@ class BrowserActivity : Activity() {
             override fun onEvents(source: Player, events: Player.Events) {
                 if (nativePlayer === player && events.containsAny(Player.EVENT_TRACKS_CHANGED,
                         Player.EVENT_VIDEO_SIZE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) updateStreamsButton()
-                if (nativePlayer === player) nativePlayerView.keepScreenOn = player.playWhenReady &&
-                    (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+                if (nativePlayer === player) keepScreenOn(player.playWhenReady &&
+                    (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY))
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playbackHandler.removeCallbacks(playbackStable)
@@ -711,6 +711,10 @@ class BrowserActivity : Activity() {
         player.play()
         showNativeControls()
     }
+    private fun keepScreenOn(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     private fun rememberPosition(player: Player) {
         val timeline = player.currentTimeline
         if (timeline.isEmpty) return
@@ -723,7 +727,7 @@ class BrowserActivity : Activity() {
         val oldPlayer = nativePlayer
         nativePlayer = null
         playbackHandler.removeCallbacks(playbackStable)
-        nativePlayerView.keepScreenOn = false
+        keepScreenOn(false)
         playerDialog?.dismiss()
         playerDialog = null
         nativePlayerView.player = null
