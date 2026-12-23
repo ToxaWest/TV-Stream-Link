@@ -9,6 +9,8 @@
 | `browser` | Android library included in `tv` | WebView UI, stream discovery and Media3 playback |
 | `core` | Kotlin library included in both apps | Protocol constants, URL/address validation, AceStream links and HTTP parsing |
 
+The Chrome extension is in `extension/`. It is plain JavaScript without a build step; `node --test extension/test/*.mjs` runs its tests, and releases contain it as `chrome-extension.zip`. Raise `version` in its `manifest.json` when it changes.
+
 The receiver runs in the default `com.acestreamtvlink.tv` process. The browser activity uses `com.acestreamtvlink.tv:browser` and a separate task. Closing it destroys WebView and Media3, then terminates only the browser process. The receiver never terminates its own package to close the browser.
 
 WebView debugging is enabled only in debug builds. The internal `web_only` Intent extra disables stream collection for web-playback diagnostics.

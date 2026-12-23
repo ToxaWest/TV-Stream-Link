@@ -1,0 +1,71 @@
+{
+  "name": {
+    "message": "TV Stream Link"
+  },
+  "description": {
+    "message": "Send pages and the videos found on them to Android TV over your home network."
+  },
+  "sendToTv": {
+    "message": "Send to TV"
+  },
+  "sendPage": {
+    "message": "Send this page to TV"
+  },
+  "streams": {
+    "message": "Videos on this page"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "pasteLink": {
+    "message": "Paste a link or AceStream ID"
+  },
+  "chooseTv": {
+    "message": "Choose a TV"
+  },
+  "tvAddress": {
+    "message": "TV address"
+  },
+  "engine": {
+    "message": "AceStream engine (optional)"
+  },
+  "find": {
+    "message": "Find the TV"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "searching": {
+    "message": "Searching $1"
+  },
+  "notFound": {
+    "message": "TV not found. Turn it on, or enter its address."
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "sent": {
+    "message": "Sent to TV"
+  },
+  "errorNoTv": {
+    "message": "Choose the TV first: click the extension icon."
+  },
+  "errorNoEngine": {
+    "message": "Enter the address of the AceStream engine in the settings."
+  },
+  "errorLink": {
+    "message": "This link cannot be sent."
+  },
+  "errorAddress": {
+    "message": "Check the address."
+  },
+  "errorOffline": {
+    "message": "The TV at $1 does not answer."
+  },
+  "errorPermission": {
+    "message": "In the TV settings, allow TV Stream Link Receiver to display over other apps."
+  },
+  "errorHttp": {
+    "message": "The TV returned an error: $1."
+  }
+}

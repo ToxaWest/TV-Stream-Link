@@ -1,0 +1,71 @@
+{
+  "name": {
+    "message": "TV Stream Link"
+  },
+  "description": {
+    "message": "Надсилає сторінки та знайдені на них відео на Android TV через домашню мережу."
+  },
+  "sendToTv": {
+    "message": "Надіслати на TV"
+  },
+  "sendPage": {
+    "message": "Надіслати цю сторінку на TV"
+  },
+  "streams": {
+    "message": "Відео на цій сторінці"
+  },
+  "send": {
+    "message": "Надіслати"
+  },
+  "pasteLink": {
+    "message": "Посилання або ID AceStream"
+  },
+  "chooseTv": {
+    "message": "Вибрати TV"
+  },
+  "tvAddress": {
+    "message": "Адреса TV"
+  },
+  "engine": {
+    "message": "Рушій AceStream (необов’язково)"
+  },
+  "find": {
+    "message": "Знайти TV"
+  },
+  "save": {
+    "message": "Зберегти"
+  },
+  "searching": {
+    "message": "Пошук $1"
+  },
+  "notFound": {
+    "message": "TV не знайдено. Увімкніть його або введіть адресу."
+  },
+  "sending": {
+    "message": "Надсилання…"
+  },
+  "sent": {
+    "message": "Надіслано на TV"
+  },
+  "errorNoTv": {
+    "message": "Спершу виберіть TV: натисніть значок розширення."
+  },
+  "errorNoEngine": {
+    "message": "Введіть адресу рушія AceStream у налаштуваннях."
+  },
+  "errorLink": {
+    "message": "Це посилання не можна надіслати."
+  },
+  "errorAddress": {
+    "message": "Перевірте адресу."
+  },
+  "errorOffline": {
+    "message": "TV за адресою $1 не відповідає."
+  },
+  "errorPermission": {
+    "message": "У налаштуваннях телевізора дозвольте приймачу TV Stream Link показ поверх інших застосунків."
+  },
+  "errorHttp": {
+    "message": "TV повернув помилку: $1."
+  }
+}
