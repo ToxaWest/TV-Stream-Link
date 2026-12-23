@@ -149,6 +149,8 @@ The receiver has no password: anyone in your network can send a link to the TV. 
 - [How the browser works](docs/browser.md)
 - [Building, structure and releasing](docs/development.md)
 
+Also for the TV: [TV Remote](https://github.com/ToxaWest/tv-remote) controls Android TV from Quick Settings, and [JBL Remote](https://github.com/ToxaWest/jbl-ir) controls a JBL Bar Studio soundbar.
+
 ## License
 
 [GNU General Public License v3.0](LICENSE). You may use, change and share the apps. If you distribute a changed version, its source code has to be open under the same license.
