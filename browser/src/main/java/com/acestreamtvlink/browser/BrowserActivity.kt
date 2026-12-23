@@ -56,6 +56,7 @@ class BrowserActivity : Activity() {
     private lateinit var cursor: TextView
     private lateinit var nativePlayerView: PlayerView
     private lateinit var streamsButton: Button
+    private lateinit var playerStreamsButton: Button
     private lateinit var qualityButton: Button
     private lateinit var playerActions: LinearLayout
     private var streamsDialog: AlertDialog? = null
@@ -116,13 +117,18 @@ class BrowserActivity : Activity() {
             visibility = View.GONE
         }
         streamsButton = actionButton { showStreams() }
-        qualityButton = actionButton { showQuality() }
+        playerStreamsButton = playerButton { showStreams() }
+        qualityButton = playerButton { showQuality() }.apply { text = getString(R.string.browser_quality) }
+        // The player's own row, next to its settings button.
+        nativePlayerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls).apply {
+            addView(playerStreamsButton, 0)
+            addView(qualityButton, 1)
+        }
         playerActions = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             setPadding(dp(28), dp(18), dp(28), dp(28))
             addView(titleView, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(16) })
             addView(streamsButton)
-            addView(qualityButton, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         }
         root.addView(playerActions, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         nativePlayerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
@@ -174,7 +180,7 @@ class BrowserActivity : Activity() {
                 if (!restoringPage) {
                     candidates.clear(); recovery.clear(); currentCandidate = -1
                     previousScan = emptyMap()
-                    streamsButton.text = getString(R.string.browser_streams, 0)
+                    renderStreamCount()
                     webFallback = false
                 }
                 webPlayback = WebPlayback.ACTIVE
@@ -367,7 +373,9 @@ class BrowserActivity : Activity() {
         cursor.visibility = View.VISIBLE
     }
     private fun moveCursor(dx: Float, dy: Float) {
-        if (dy != 0f && (cursorY + dy < dp(64) || cursorY + dy > view.height - dp(64))) {
+        val scrollUp = dy < 0 && cursorY + dy < dp(64) && !underStreamsButton()
+        val scrollDown = dy > 0 && cursorY + dy > view.height - dp(64)
+        if (scrollUp || scrollDown) {
             val point = MotionEvent.PointerCoords().apply {
                 x = cursorX; y = cursorY
                 setAxisValue(MotionEvent.AXIS_VSCROLL, if (dy > 0) -1f else 1f)
@@ -381,8 +389,13 @@ class BrowserActivity : Activity() {
         cursor.visibility = View.VISIBLE
         cursor.bringToFront()
     }
+    /** The cursor may leave the page only to reach the button above it. */
+    private fun underStreamsButton() = streamsButton.isShown &&
+        cursorX.toInt() in (playerActions.left + streamsButton.left)..(playerActions.left + streamsButton.right)
     private fun tapAtCursor() {
         if (view.width == 0 || view.height == 0) return
+        if (underStreamsButton() && cursorY.toInt() in
+            (playerActions.top + streamsButton.top)..(playerActions.top + streamsButton.bottom)) { showStreams(); return }
         val time = SystemClock.uptimeMillis()
         fun touch(action: Int, at: Long) = MotionEvent.obtain(time, at, action, cursorX, cursorY, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         val down = touch(MotionEvent.ACTION_DOWN, time)
@@ -401,7 +414,7 @@ class BrowserActivity : Activity() {
             HttpHeaders.merge(old?.headers.orEmpty(), headers))
         if (existing == -1) {
             candidates += candidate
-            streamsButton.text = getString(R.string.browser_streams, candidates.size)
+            renderStreamCount()
             updateStreamsButton()
             streamsAdapter?.add(streamLabel(candidates.lastIndex, url))
             streamsDialog?.setTitle(getString(R.string.browser_found, candidates.size))
@@ -436,15 +449,43 @@ class BrowserActivity : Activity() {
         setOnClickListener { click() }
     }
 
+    /** A flat text button that looks like the other controls of the Media3 player. */
+    private fun playerButton(click: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+        id = View.generateViewId()
+        visibility = View.GONE
+        isAllCaps = false
+        textSize = 14f
+        minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setPadding(dp(12), 0, dp(12), 0)
+        layoutParams = LinearLayout.LayoutParams(-2, dp(36)).apply { gravity = Gravity.CENTER_VERTICAL; marginEnd = dp(4) }
+        fun style(focused: Boolean) {
+            setTextColor(if (focused) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(if (focused) Color.WHITE else Color.TRANSPARENT)
+            }
+        }
+        style(false)
+        setOnFocusChangeListener { _, focused -> style(focused) }
+        setOnClickListener { click() }
+    }
+    private fun renderStreamCount() {
+        val label = getString(R.string.browser_streams, candidates.size)
+        streamsButton.text = label
+        playerStreamsButton.text = label
+    }
+
     private fun updateStreamsButton(controllerVisible: Boolean = nativePlayerView.isControllerFullyVisible) {
         val player = nativePlayer
         val controls = player != null && nativePlayerView.visibility == View.VISIBLE && controllerVisible
-        val showStreams = !direct && candidates.isNotEmpty() && (webPlayback == WebPlayback.ACTIVE || controls)
+        val hasStreams = !direct && candidates.isNotEmpty()
+        val showStreams = hasStreams && player == null && webPlayback == WebPlayback.ACTIVE
+        playerStreamsButton.visibility = if (hasStreams) View.VISIBLE else View.GONE
         streamsButton.visibility = if (showStreams) View.VISIBLE else View.GONE
         playerActions.visibility = if (showStreams || controls) View.VISIBLE else View.GONE
         titleView.visibility = if (controls) View.VISIBLE else View.GONE
         if (!controls || player == null) {
-            qualityButton.visibility = View.GONE
+            if (player == null) qualityButton.visibility = View.GONE
             playerActions.background = null
             return
         }
@@ -460,7 +501,6 @@ class BrowserActivity : Activity() {
             name, if (height > 0) "${height}p" else null).joinToString("  ·  ")
         val tracks = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             .sumOf { group -> (0 until group.length).count { group.isTrackSupported(it) } }
-        qualityButton.text = getString(R.string.browser_quality)
         qualityButton.visibility = if (tracks > 1) View.VISIBLE else View.GONE
     }
 
@@ -511,7 +551,7 @@ class BrowserActivity : Activity() {
         candidates.clear(); recovery.clear(); currentCandidate = -1
         streamsAdapter?.clear()
         streamsDialog?.setTitle(getString(R.string.browser_found, 0))
-        streamsButton.text = getString(R.string.browser_streams, 0)
+        renderStreamCount()
         pageGeneration++
         if (webPlayback != WebPlayback.ACTIVE) {
             webFallback = true
@@ -757,24 +797,21 @@ class BrowserActivity : Activity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (down) {
-                            nativePlayerView.showController()
-                            updateStreamsButton(true)
-                            if (!qualityButton.requestFocus() && !streamsButton.requestFocus()) showNativeControls()
-                        }
+                        if (down) showNativeControls()
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (down && event.repeatCount == 0) {
                             if (hidden) showNativeControls()
-                            else nativePlayerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.requestFocus()
+                            else listOf(playerStreamsButton, qualityButton,
+                                nativePlayerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings))
+                                .firstOrNull { it?.visibility == View.VISIBLE }?.requestFocus()
                         }
                         return true
                     }
                 }
             }
-            if (down && ((playerActions.hasFocus() && key == KeyEvent.KEYCODE_DPAD_DOWN) ||
-                    (!playerActions.hasFocus() && key == KeyEvent.KEYCODE_DPAD_UP))) {
+            if (down && key == KeyEvent.KEYCODE_DPAD_UP) {
                 showNativeControls()
                 return true
             }

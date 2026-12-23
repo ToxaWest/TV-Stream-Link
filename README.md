@@ -106,14 +106,14 @@ Only arrows, **OK** and **Back** are needed; a Menu button is optional.
 
 | Control | Web page | Built-in player |
 | --- | --- | --- |
-| Arrows | Move the cursor; scroll at the top or bottom edge | Left/right seek 10 seconds when supported. Up selects quality or streams. Down shows controls, then moves to settings |
+| Arrows | Move the cursor; scroll at the top or bottom edge | Left/right seek 10 seconds when supported. Down shows the controls, then moves to streams, quality and settings; up returns |
 | Hold an arrow | Accelerate cursor movement | Normal remote key repeat |
 | OK | Click under the cursor | Play/pause or activate the focused control |
 | Hold Back | Open the live stream list | Open the stream list for a web page |
 | Short Back | Close the browser process | Return to the page or exit a direct video |
 | Home | Leave the browser in the background and pause playback | Leave the player in the background and pause playback |
 
-The on-screen **Streams** button also opens the stream list. **Quality** offers automatic selection and the available video tracks of a master playlist; it appears when more than one supported video track is available. The player uses a black background. Seeking is available for seekable media; previous/next stream buttons are hidden.
+The **Streams** button opens the same list: on a page, click it with the cursor; in the player, it is in the bottom row. **Quality**, next to it, offers automatic selection and the available video tracks of a master playlist; it appears when more than one supported video track is available. The player uses a black background. Seeking is available for seekable media; previous/next stream buttons are hidden.
 
 Returning from the player reloads the page at its saved scroll position. Reloading does not preserve a site's selected episode or web-video position.
 
