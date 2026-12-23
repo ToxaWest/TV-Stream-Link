@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 720" font-family="-apple-system,Segoe UI,Roboto,Noto Sans,sans-serif" text-anchor="middle" fill="#fff">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fa3d8"/></marker></defs>
+<rect width="900" height="720" rx="36" fill="#141a2a"/>
+<rect x="40" y="40" width="390" height="120" rx="24" fill="#26304a"/><text x="235.0" y="94" font-size="35" font-weight="700">Phone</text><text x="235.0" y="134" font-size="27" fill="#c3cbe0">Share → Send to TV</text>
+<rect x="470" y="40" width="390" height="120" rx="24" fill="#26304a"/><text x="665.0" y="94" font-size="35" font-weight="700">Computer</text><text x="665.0" y="134" font-size="27" fill="#c3cbe0">Chrome extension, scripts</text>
+<rect x="200" y="290" width="500" height="120" rx="24" fill="#2f6fed"/><text x="450.0" y="344" font-size="35" font-weight="700">Receiver on the TV</text><text x="450.0" y="384" font-size="27" fill="#c3cbe0">over your home network</text>
+<rect x="40" y="550" width="340" height="120" rx="24" fill="#26304a"/><text x="210.0" y="604" font-size="35" font-weight="700">Built-in browser</text><text x="210.0" y="644" font-size="27" fill="#c3cbe0">web pages</text>
+<rect x="520" y="550" width="340" height="120" rx="24" fill="#26304a"/><text x="690.0" y="604" font-size="35" font-weight="700">Built-in player</text><text x="690.0" y="644" font-size="27" fill="#c3cbe0">videos and streams</text>
+<g fill="none" stroke="#8fa3d8" stroke-width="5"><path d="M235 160V225H380V282" marker-end="url(#a)"/><path d="M665 160V225H520V282" marker-end="url(#a)"/><path d="M300 410V475H210V542" marker-end="url(#a)"/><path d="M600 410V475H690V542" marker-end="url(#a)"/><path d="M380 610H512" marker-end="url(#a)"/></g>
+<text x="446" y="590" font-size="24" fill="#c3cbe0">stream</text><text x="446" y="650" font-size="24" fill="#c3cbe0">found</text>
+</svg>

@@ -20,14 +20,7 @@ Links go straight to the TV over your home network. No cloud, no account, no ads
 
 ## How it works
 
-```mermaid
-flowchart LR
-    phone["📱 Phone<br>Share → Send to TV"] -- home network --> tv["📺 Receiver on the TV"]
-    other["💻 Computer<br>Chrome extension, scripts"] -- home network --> tv
-    tv -- "a video or a stream" --> player["Built-in player"]
-    tv -- "a web page" --> browser["Built-in browser"]
-    browser -- "a stream found on the page" --> player
-```
+<p align="center"><img src="docs/how-it-works.svg" width="480" alt="The phone or the computer sends a link over the home network to the receiver on the TV. It opens videos and streams in the built-in player and web pages in the built-in browser, which passes streams it finds to the player."></p>
 
 <p align="center">
   <img src="docs/phone.png" width="270" alt="Phone app: the chosen TV, a field for the link and the Send to TV button">
