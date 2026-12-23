@@ -394,8 +394,7 @@ class BrowserActivity : Activity() {
         cursorX >= playerActions.left + streamsButton.left
     private fun tapAtCursor() {
         if (view.width == 0 || view.height == 0) return
-        if (underStreamsButton() && cursorY.toInt() in
-            (playerActions.top + streamsButton.top)..(playerActions.top + streamsButton.bottom)) { showStreams(); return }
+        if (underStreamsButton() && cursorY <= playerActions.top + streamsButton.bottom) { showStreams(); return }
         val time = SystemClock.uptimeMillis()
         fun touch(action: Int, at: Long) = MotionEvent.obtain(time, at, action, cursorX, cursorY, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         val down = touch(MotionEvent.ACTION_DOWN, time)

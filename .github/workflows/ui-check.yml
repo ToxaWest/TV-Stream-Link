@@ -4,8 +4,8 @@ permissions: { contents: read }
 jobs:
   tv:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    strategy: { fail-fast: false, matrix: { include: [{api: 28, part: player}, {api: 28, part: crash}, {api: 33, part: access}] } }
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { include: [{api: 28, part: new}, {api: 28, part: old}, {api: 33, part: new}] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
