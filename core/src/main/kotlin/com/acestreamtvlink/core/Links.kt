@@ -38,6 +38,19 @@ object Links {
     fun formatAddress(host: String, port: Int): String? =
         address("${if (':' in host && !host.startsWith('[')) "[$host]" else host}:$port")?.authority
 
+    /** The first link in shared text, without the punctuation that follows it in a sentence. */
+    fun find(text: String): String? {
+        var link = Regex("(?:https?://|acestream://)\\S+", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
+        while (true) {
+            val last = link.last()
+            val opening = when (last) { ')' -> '('; ']' -> '['; '}' -> '{'; else -> null }
+            // Keep a bracket that belongs to the address, as in /wiki/Dune_(film).
+            val extra = if (opening == null) last in ".,;" else link.count { it == last } > link.count { it == opening }
+            if (!extra) return link
+            link = link.dropLast(1)
+        }
+    }
+
     fun contentId(value: String): String? {
         val clean = value.trim()
         val id = if (clean.startsWith("acestream:", true)) clean.substringAfter(':').removePrefix("//")

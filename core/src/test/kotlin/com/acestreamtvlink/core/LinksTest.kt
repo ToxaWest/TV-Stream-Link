@@ -45,6 +45,18 @@ class LinksTest {
             assertNull(bad, Links.address(bad))
     }
 
+    @Test fun findsLinksInSharedText() {
+        val examples = mapOf(
+            "Look: https://example.org/film." to "https://example.org/film",
+            "(see https://example.org/film)." to "https://example.org/film",
+            "https://en.wikipedia.org/wiki/Dune_(film)" to "https://en.wikipedia.org/wiki/Dune_(film)",
+            "(https://en.wikipedia.org/wiki/Dune_(film)), nice" to "https://en.wikipedia.org/wiki/Dune_(film)",
+            "Title\nHTTPS://example.org/a?b=[1]" to "HTTPS://example.org/a?b=[1]",
+            "acestream://abc;" to "acestream://abc")
+        examples.forEach { (text, expected) -> assertEquals(expected, Links.find(text)) }
+        assertNull(Links.find("no link here"))
+    }
+
     @Test fun directMediaUsesPathOnly() {
         assertTrue(Links.isDirectMedia("https://cdn.example/live.M3U8?sig=abc&v=1"))
         assertTrue(Links.isDirectMedia("http://engine:6878/ace/getstream?id=abc"))

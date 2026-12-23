@@ -3,4 +3,5 @@
     <string name="app_name">TV Stream Link — приймач</string>
     <string name="channel_name">Приймач TV Link</string>
     <string name="notification_text">Готовий приймати посилання для відтворення</string>
+    <string name="allow_overlay">Дозвольте TV Stream Link показ поверх інших застосунків, щоб посилання відкривалися</string>
 </resources>

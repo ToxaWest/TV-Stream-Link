@@ -65,7 +65,7 @@ jobs:
             fail "phone and tv have different versions"
           release=false
           if [ "$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
-            echo "::notice::$version is already released. Raise versionName and versionCode in phone and tv for the next release."
+            echo "::notice::$version is already released. Raise appVersionName and appVersionCode in gradle.properties for the next release."
           else
             last=$(gh release view --json tagName --jq .tagName)
             gh release download "$last" --pattern tv-release.apk --dir last

@@ -111,8 +111,7 @@ class MainActivity : Activity() {
         if (!raw.isNullOrBlank()) setSource(raw)
     }
     private fun setSource(raw: String) {
-        val value = Regex("(?:https?://|acestream://)\\S+", RegexOption.IGNORE_CASE).find(raw)?.value
-            ?.trimEnd('.', ',', ';', ')', ']', '}') ?: raw.trim()
+        val value = Links.find(raw) ?: raw.trim()
         input.setText(value); input.setSelection(input.length())
     }
     private fun renderSource() {
@@ -161,6 +160,7 @@ class MainActivity : Activity() {
                 request.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
                 val code = request.responseCode
                 onUi { renderTv(); showStatus(if (code in 200..299) getString(R.string.sent_to, tvName())
+                    else if (code == Protocol.NOT_ALLOWED) getString(R.string.error_tv_permission)
                     else getString(R.string.tv_http_error, code), code !in 200..299) }
             } catch (_: Exception) { onUi { showStatus(getString(R.string.error_tv_connection), true) } }
             finally { connection?.disconnect(); onUi { sending = false; renderSend() } }
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
     private fun showSettings() {
         val (dialog, body) = sheet(getString(R.string.settings))
         row(body, getString(R.string.tv), tvName()) { showDevices() }
-        row(body, getString(R.string.ace_stream), prefs.getString("engineHost", "192.168.0.104").orEmpty()) { showEngine() }
+        row(body, getString(R.string.ace_stream), prefs.getString("engineHost", "").orEmpty()) { showEngine() }
         dialog.show()
     }
     private fun showDevices() {
@@ -206,7 +206,7 @@ class MainActivity : Activity() {
     }
     private fun showEngine() {
         val (dialog, body) = sheet(getString(R.string.ace_stream))
-        val host = field(getString(R.string.engine_host), prefs.getString("engineHost", "192.168.0.104").orEmpty())
+        val host = field("192.168.1.10", prefs.getString("engineHost", "").orEmpty())
         val port = field(getString(R.string.port), prefs.getString("enginePort", "6878").orEmpty()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
         body.addView(text(getString(R.string.engine_host), 13f, true)); body.addView(host)
         body.addView(text(getString(R.string.port), 13f, true)); body.addView(port)

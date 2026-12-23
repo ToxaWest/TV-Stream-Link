@@ -18,7 +18,7 @@ curl -X POST http://TV_IP:8765/play \
   -d '{"url":"http://ENGINE_IP:6878/ace/manifest.m3u8?id=CONTENT_ID","title":"Example stream"}'
 ```
 
-`/play` sends a URL directly to Media3, including URLs without a file extension. Legacy `player` fields are ignored. HTTP `202` confirms the request was queued.
+`/play` sends a URL directly to Media3, including URLs without a file extension. Legacy `player` fields are ignored. HTTP `202` confirms the request was queued. HTTP `409` means that Android 10 or later does not let the TV app open windows: allow it to display over other apps.
 
 Requests use a UTF-8 JSON body with `Content-Length` in bytes (maximum 16 KiB); chunked request bodies are not supported. The receiver bounds concurrent clients and applies a five-second socket read timeout.
 

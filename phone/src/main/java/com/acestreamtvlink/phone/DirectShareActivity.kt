@@ -18,7 +18,8 @@ class DirectShareActivity : Activity() {
     private fun send() {
         val source = sharedLink(intent)
         val body = source?.let { payload(it) }
-        if (body == null) return fail(getString(R.string.error_unsupported_link))
+        if (body == null) return fail(getString(
+            if (source != null && Links.contentId(source) != null) R.string.error_link_engine else R.string.error_unsupported_link))
         Thread {
             var connection: HttpURLConnection? = null
             try {
@@ -29,7 +30,8 @@ class DirectShareActivity : Activity() {
                 connection = c
                 OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
                 val code = c.responseCode
-                if (code !in 200..299) fail(getString(R.string.tv_http_error, code))
+                if (code == Protocol.NOT_ALLOWED) fail(getString(R.string.error_tv_permission))
+                else if (code !in 200..299) fail(getString(R.string.tv_http_error, code))
                 else runOnUiThread {
                     Toast.makeText(applicationContext, getString(R.string.sent_tv), Toast.LENGTH_SHORT).show()
                     finish()
@@ -46,8 +48,7 @@ class DirectShareActivity : Activity() {
             else -> intent.dataString ?: intent.getStringExtra(Intent.EXTRA_TEXT)
         }?.trim() ?: return null
         // Browsers often share a title and URL in the same text block.
-        return Regex("(?:https?://|acestream://)\\S+", RegexOption.IGNORE_CASE).find(raw)
-            ?.value?.trimEnd('.', ',', ';', ')', ']', '}') ?: raw
+        return Links.find(raw) ?: raw
     }
     private fun fail(message: String) = runOnUiThread { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show(); finish() }
 

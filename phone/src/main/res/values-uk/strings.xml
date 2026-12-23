@@ -44,4 +44,5 @@
         <item>HLS</item>
         <item>HTTP-потік</item>
     </string-array>
+    <string name="error_tv_permission">TV не дозволяє відкривати посилання. У налаштуваннях телевізора дозвольте приймачу TV Stream Link показ поверх інших застосунків.</string>
 </resources>

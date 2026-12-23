@@ -44,4 +44,5 @@
         <item>HLS</item>
         <item>HTTP stream</item>
     </string-array>
+    <string name="error_tv_permission">The TV does not allow opening links. In the TV settings, allow TV Stream Link Receiver to display over other apps.</string>
 </resources>

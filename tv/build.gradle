@@ -17,8 +17,8 @@ android {
         applicationId 'com.acestreamtvlink.tv'
         minSdk 28
         targetSdk 28
-        versionCode 17
-        versionName '1.4.1'
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName
     }
     buildTypes {
         release {

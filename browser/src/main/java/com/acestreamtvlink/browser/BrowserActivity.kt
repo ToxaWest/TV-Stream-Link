@@ -25,6 +25,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -68,6 +69,13 @@ class BrowserActivity : Activity() {
     private val recovery = PlaybackRecovery()
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var pendingRetry: Runnable? = null
+    // Where to continue after a playback failure; TIME_UNSET starts from the default position.
+    private var resumePosition = C.TIME_UNSET
+    private var lastRendererCrash = 0L
+    // A stream that has played for a while gets its full number of retries back.
+    private val playbackStable = Runnable {
+        candidates.getOrNull(currentCandidate)?.let { recovery.refreshed(it.url) }
+    }
     private var stopped = false
     private var webFallback = false
     private var currentCandidate = -1
@@ -208,6 +216,11 @@ class BrowserActivity : Activity() {
                 }
                 return null
             }
+            override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Log.w("TVWebView", "Renderer gone; crashed: ${detail.didCrash()}")
+                if (webView === view && !exiting) recoverWebView()
+                return true
+            }
             override fun onReceivedHttpError(webView: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 Log.w("TVWebView", "HTTP ${response.statusCode}: ${request.url.host}")
             }
@@ -233,7 +246,34 @@ class BrowserActivity : Activity() {
             override fun onCreateWindow(webView: WebView, dialog: Boolean, gesture: Boolean, message: android.os.Message): Boolean = false
         }
         Log.i("TVWebView", "Provider: ${WebView.getCurrentWebViewPackage()?.versionName}; document-start: $documentStartScript")
-        view.post { if (!exiting) moveCursorTo(view.width / 2f, view.height / 2f) }
+        view.post { if (!exiting && webPlayback == WebPlayback.ACTIVE) moveCursorTo(view.width / 2f, view.height / 2f) }
+    }
+
+    /** The page process can crash or be killed for memory. Replace the view and keep the found streams. */
+    private fun recoverWebView() {
+        val now = SystemClock.elapsedRealtime()
+        val repeated = !stopped && lastRendererCrash != 0L && now - lastRendererCrash < 30_000
+        lastRendererCrash = now
+        hideWebFullscreen()
+        if (repeated && webPlayback == WebPlayback.ACTIVE) {
+            Toast.makeText(applicationContext, getString(R.string.browser_load_error), Toast.LENGTH_LONG).show()
+            exitCompletely()
+            return
+        }
+        val state = webPlayback
+        if (state == WebPlayback.ACTIVE) pageScrollY = view.scrollY
+        root.removeView(view)
+        view.destroy()
+        pageGeneration++
+        pagePlaying = false
+        webPlayback = WebPlayback.RELEASED
+        createWebView()
+        view.visibility = View.INVISIBLE
+        when (state) {
+            WebPlayback.ACTIVE -> { webFallback = true; resumeWebPlayback() }
+            WebPlayback.RELEASING -> playCandidate()
+            WebPlayback.RELEASED -> if (nativePlayer != null) showNativeControls()
+        }
     }
 
     private inner class PageBridge {
@@ -277,6 +317,7 @@ class BrowserActivity : Activity() {
         candidates.clear()
         previousScan = emptyMap()
         recovery.clear()
+        resumePosition = C.TIME_UNSET
         currentCandidate = -1
         webFallback = false
         restoringPage = false
@@ -439,6 +480,7 @@ class BrowserActivity : Activity() {
                     webFallback = false
                     closeNativePlayer(showCursor = false)
                     currentCandidate = index
+                    resumePosition = C.TIME_UNSET
                     playCandidate()
                 }
                 dialog.dismiss()
@@ -541,7 +583,10 @@ class BrowserActivity : Activity() {
         return headers
     }
     private fun mediaSource(candidate: StreamCandidate): MediaSource {
-        val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setDefaultRequestProperties(playbackHeaders(candidate)))
+        val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()
+            // Only the upgrade to HTTPS is allowed, so captured headers never leave an encrypted connection.
+            .setAllowCrossProtocolRedirects(candidate.url.startsWith("http://", true))
+            .setDefaultRequestProperties(playbackHeaders(candidate)))
         val item = MediaItem.Builder().setUri(candidate.url)
         when (Uri.parse(candidate.url).path?.trimEnd('/')?.substringAfterLast('.')?.lowercase()) {
             "m3u8" -> item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
@@ -582,11 +627,18 @@ class BrowserActivity : Activity() {
             override fun onEvents(source: Player, events: Player.Events) {
                 if (nativePlayer === player && events.containsAny(Player.EVENT_TRACKS_CHANGED,
                         Player.EVENT_VIDEO_SIZE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) updateStreamsButton()
+                if (nativePlayer === player) nativePlayerView.keepScreenOn = player.playWhenReady &&
+                    (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playbackHandler.removeCallbacks(playbackStable)
+                if (isPlaying && nativePlayer === player) playbackHandler.postDelayed(playbackStable, 30_000)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (nativePlayer !== player) return
                 Log.w("TvPlayback", "Native stream failed: ${error.errorCodeName}")
                 candidates.getOrNull(currentCandidate)?.let { recovery.failed(it.url) }
+                rememberPosition(player)
                 closeNativePlayer(showCursor = false)
                 val next = currentCandidate.takeIf { index ->
                     candidates.getOrNull(index)?.let { recovery.canTry(it.url) } == true
@@ -614,14 +666,24 @@ class BrowserActivity : Activity() {
         nativePlayerView.requestFocus()
         cursor.visibility = View.GONE
         fullscreen()
-        player.setMediaSource(mediaSource(candidates[currentCandidate]))
+        player.setMediaSource(mediaSource(candidates[currentCandidate]), resumePosition)
         player.prepare()
         player.play()
         showNativeControls()
     }
+    private fun rememberPosition(player: Player) {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return
+        val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
+        // Before the stream is prepared there is nothing newer than the position being restored.
+        if (window.isPlaceholder) return
+        resumePosition = if (window.isSeekable && !window.isLive()) player.currentPosition else C.TIME_UNSET
+    }
     private fun closeNativePlayer(showCursor: Boolean = true) {
         val oldPlayer = nativePlayer
         nativePlayer = null
+        playbackHandler.removeCallbacks(playbackStable)
+        nativePlayerView.keepScreenOn = false
         playerDialog?.dismiss()
         playerDialog = null
         nativePlayerView.player = null
@@ -727,7 +789,7 @@ class BrowserActivity : Activity() {
                 else -> 8
             }).toFloat()
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER -> { tapAtCursor(); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER -> { if (event.repeatCount == 0) tapAtCursor(); return true }
                 KeyEvent.KEYCODE_DPAD_LEFT -> { moveCursor(-step, 0f); return true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(step, 0f); return true }
                 KeyEvent.KEYCODE_DPAD_UP -> { moveCursor(0f, -step); return true }

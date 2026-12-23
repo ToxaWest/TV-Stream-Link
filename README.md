@@ -7,7 +7,7 @@
 **Found a video on your phone? Watch it on the TV.**
 
 Share a link from any Android app, and it opens on Android TV: in a real video player if it is a stream, in a browser made for the remote if it is a page.<br>
-Everything stays in your home network. No cloud, no account, no ads.
+Links go straight to the TV over your home network. No cloud, no account, no ads.
 
 [![Release](https://img.shields.io/github/v/release/ToxaWest/TV-Stream-Link?color=14B8A6&label=release)](https://github.com/ToxaWest/TV-Stream-Link/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/ToxaWest/TV-Stream-Link/build.yml?branch=main&label=build)](https://github.com/ToxaWest/TV-Stream-Link/actions/workflows/build.yml)
@@ -53,7 +53,7 @@ flowchart LR
 | 📺 TV | [tv-release.apk](https://github.com/ToxaWest/TV-Stream-Link/releases/latest/download/tv-release.apk) | Android TV 9 or later |
 | 📱 Phone | [phone-release.apk](https://github.com/ToxaWest/TV-Stream-Link/releases/latest/download/phone-release.apk) | Android 6 or later |
 
-1. **On the TV**, install the APK and press **Open** once in the installer. This turns the receiver on. There is no tile in the launcher, that is intended. After a restart it starts by itself.
+1. **On the TV**, install the APK and press **Open** once in the installer. This turns the receiver on. There is no tile in the launcher, that is intended. After a restart it starts by itself. On Android 10 and later, also allow it to display over other apps when asked: without this, Android does not let links open.
 2. **On the phone**, install the APK and connect to the same network. Choose the TV, or enter `TV_IP:8765` by hand.
 3. Paste a link and tap **Send to TV**, or choose **Send to TV** in the Share menu of any app.
 
@@ -67,6 +67,12 @@ Turn it on through ADB:
 ```sh
 adb connect TV_IP:5555
 adb -s TV_IP:5555 shell am start -n com.acestreamtvlink.tv/.ActivationActivity
+```
+
+If the TV has no setting for displaying over other apps:
+
+```sh
+adb -s TV_IP:5555 shell appops set com.acestreamtvlink.tv SYSTEM_ALERT_WINDOW allow
 ```
 
 </details>

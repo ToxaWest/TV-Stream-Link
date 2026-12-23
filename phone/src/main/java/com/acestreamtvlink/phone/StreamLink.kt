@@ -7,7 +7,7 @@ object StreamLink {
     fun receiver(value: String): String? = Links.address(value)?.authority
 
     fun build(source: String, prefs: SharedPreferences): String? = Links.stream(source, Links.Engine(
-        host = prefs.getString("engineHost", "192.168.0.104").orEmpty(),
+        host = prefs.getString("engineHost", "").orEmpty(),
         port = prefs.getString("enginePort", "6878")?.toIntOrNull() ?: -1,
         hls = prefs.getInt("output", 0) == 0,
         hlc = prefs.getBoolean("hlc", true), audio = prefs.getBoolean("audio", false),

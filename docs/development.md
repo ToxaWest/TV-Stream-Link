@@ -61,7 +61,7 @@ Environment variables take precedence. Missing credentials stop a release build;
 
 GitHub Actions tests and builds every push to `main` and `dev`, with the signing key from the repository secrets `TV_LINK_KEYSTORE_BASE64`, `TV_LINK_KEY_ALIAS`, `TV_LINK_STORE_PASSWORD` and `TV_LINK_KEY_PASSWORD`. It fails if the key differs from the one of the earlier releases.
 
-1. Raise `versionName` and `versionCode` in both `phone/build.gradle` and `tv/build.gradle`.
+1. Raise `appVersionName` and `appVersionCode` in `gradle.properties`.
 2. Push to `main`. When the build ends, a draft release with the APKs is on the Releases page.
 3. Check the notes and publish it. The tag is created then.
 

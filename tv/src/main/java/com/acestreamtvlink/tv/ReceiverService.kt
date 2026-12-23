@@ -6,6 +6,7 @@ import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.*
+import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -105,12 +106,23 @@ class ReceiverService : Service() {
                     val referer = body.optString("referer").trim()
                     if (!Links.isHttpUrl(url)) return respond(client, 422, "{\"error\":\"Only valid HTTP(S) URLs are supported\"}")
                     if (referer.isNotEmpty() && !Links.isHttpUrl(referer)) return respond(client, 422, "{\"error\":\"Referer must be a valid HTTP(S) URL\"}")
+                    val allowed = canOpenWindow()
                     main.post { if (!stopping) openBrowser(url, referer, title, direct) }
-                    respond(client, 202, "{\"accepted\":true}")
+                    if (allowed) respond(client, 202, "{\"accepted\":true}")
+                    else respond(client, Protocol.NOT_ALLOWED, "{\"error\":\"Allow the TV app to display over other apps\"}")
                 }
                 else -> respond(client, 404, "{\"error\":\"Not found\"}")
             }
         } catch (e: Exception) { respond(client, 400, "{\"error\":\"${jsonEscape(e.message ?: "Invalid request")}\"}") }
+    }
+
+    /** Android 10 and later silently ignore windows opened from the background without the permission. */
+    private fun canOpenWindow(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)) return true
+        // While our own browser is on the screen it can still receive the next link.
+        return (getSystemService(ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses.orEmpty().any {
+            it.processName == "$packageName:browser" && it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        }
     }
 
     private fun openBrowser(url: String, referer: String, title: String, direct: Boolean) {
