@@ -29,6 +29,12 @@ flowchart LR
     browser -- "a stream found on the page" --> player
 ```
 
+<p align="center">
+  <img src="docs/phone.png" width="270" alt="Phone app: the chosen TV, a field for the link and the Send to TV button">
+  &nbsp;&nbsp;
+  <img src="docs/acestream.png" width="270" alt="AceStream settings: engine host, port, format and audio options">
+</p>
+
 ## Features
 
 - **Share from anywhere.** Use Android Share or paste a link. The phone finds the TV by itself.
