@@ -54,7 +54,7 @@ flowchart LR
 | 📺 TV | [tv-release.apk](https://github.com/ToxaWest/TV-Stream-Link/releases/latest/download/tv-release.apk) | Android TV 9 or later |
 | 📱 Phone | [phone-release.apk](https://github.com/ToxaWest/TV-Stream-Link/releases/latest/download/phone-release.apk) | Android 6 or later |
 
-1. **On the TV**, install the APK and press **Open** once in the installer. This turns the receiver on. There is no tile in the launcher, that is intended. After a restart it starts by itself. On Android 10 and later, also allow it to display over other apps when asked: without this, Android does not let links open.
+1. **On the TV**, install the APK and press **Open** once in the installer. This turns the receiver on. There is no tile in the launcher, that is intended. After a restart it starts by itself. On Android 10 and later, also allow it to display over other apps when asked: without this, Android does not let links open. If Google Play Protect says that the app was built for an older version of Android, choose **Install anyway**.
 2. **On the phone**, install the APK and connect to the same network. Choose the TV, or enter `TV_IP:8765` by hand.
 3. Paste a link and tap **Send to TV**, or choose **Send to TV** in the Share menu of any app.
 
