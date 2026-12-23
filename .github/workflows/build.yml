@@ -92,7 +92,7 @@ jobs:
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release edit "$VERSION" --target "$GITHUB_SHA"
           else
-            gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+            gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "TV Stream Link $VERSION" --generate-notes
           fi
           gh release upload "$VERSION" out/* --clobber
         env:
