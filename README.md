@@ -23,7 +23,7 @@ Links go straight to the TV over your home network. No cloud, no account, no ads
 ```mermaid
 flowchart LR
     phone["📱 Phone<br>Share → Send to TV"] -- home network --> tv["📺 Receiver on the TV"]
-    other["💻 Computer<br>curl, scripts"] -- home network --> tv
+    other["💻 Computer<br>Chrome extension, scripts"] -- home network --> tv
     tv -- "a video or a stream" --> player["Built-in player"]
     tv -- "a web page" --> browser["Built-in browser"]
     browser -- "a stream found on the page" --> player
@@ -43,6 +43,7 @@ flowchart LR
 - **AceStream.** Send a Content ID or an `acestream://` link. It needs an AceStream engine that the TV can reach.
 - **Out of the way.** The receiver has no tile in the launcher, starts with the TV, and closes the browser completely when you leave it.
 - **Small.** The phone app is under 100 KB, the TV app under 2 MB.
+- **From the computer too.** The [Chrome extension](#chrome-extension) sends pages and the videos found on them.
 - **Open to scripts.** Anything in your network can send a link with [one HTTP request](docs/api.md).
 - English and Ukrainian.
 
@@ -91,6 +92,26 @@ adb -s TV_IP:5555 uninstall com.acestreamtvlink.browser
 Uninstalling removes the old browser's data. Its website cookies and sessions are not automatically transferred into the combined TV app.
 
 </details>
+
+## Chrome extension
+
+Send the open page, a link or a video found on the page from the computer. Works in Chrome, Edge, Brave and other browsers based on Chromium 123 or later.
+
+<img src="docs/extension.png" width="340" alt="The extension: the chosen TV, the Send this page button and two videos found on the page">
+
+1. Download [chrome-extension.zip](https://github.com/ToxaWest/TV-Stream-Link/releases/latest/download/chrome-extension.zip) and unpack it to a folder you will keep: the browser runs the extension from there.
+2. Open `chrome://extensions` and turn on **Developer mode** at the top right.
+3. Click **Load unpacked** and choose the `tv-stream-link-extension` folder.
+4. Pin the extension: the puzzle icon on the toolbar, then the pin.
+5. Click its icon and press **Find the TV**, or enter the address of the TV. The computer has to be in the same network.
+
+Then:
+
+- **The icon** shows the videos found on the page. Choose one, and the TV plays it without opening the page. If the list is empty, start the video on the page first.
+- **Send this page to TV** opens the page in the browser of the TV. Use it when a video from the list does not play: some sites allow it only on their own page.
+- **Right-click** a page, a link or a video and choose **Send to TV**.
+
+To update, unpack the new version over the old folder and press the reload arrow on `chrome://extensions`. The browser asks for access to all sites because a video can be on any of them. The extension sends nothing anywhere except to your TV.
 
 ## Phone
 

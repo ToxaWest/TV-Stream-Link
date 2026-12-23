@@ -1,0 +1,32 @@
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#fff, #111816); --card: light-dark(#eef2f1, #26302d); --text: light-dark(#14201d, #eef4f2);
+  --soft: light-dark(#5b6b67, #9fb0ab); --main: #0f766e; --bad: light-dark(#b42318, #ff9b8f);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { width: 340px; margin: 0; padding: 14px; display: grid; gap: 12px; background: var(--back); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; border: 0; border-radius: 10px; background: var(--card); padding: 9px 12px; min-width: 0; }
+button { cursor: pointer; }
+button:hover { filter: brightness(.94); }
+@media (prefers-color-scheme: dark) { button:hover { filter: brightness(1.15); } }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid #14b8a6; outline-offset: 1px; }
+.main { background: var(--main); color: #fff; font-weight: 600; }
+header { display: flex; align-items: center; gap: 10px; }
+header button { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dot { width: 9px; height: 9px; border-radius: 50%; background: var(--soft); }
+#dot.on { background: #22c55e; }
+#settings, label { display: grid; gap: 10px; }
+label { gap: 4px; color: var(--soft); font-size: 12px; }
+label input { color: var(--text); font-size: 14px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#link { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 230px; overflow-y: auto; }
+li button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 0 10px; align-items: center; }
+li b { grid-row: span 2; font-size: 11px; color: #14b8a6; min-width: 36px; }
+li span, li small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li small { color: var(--soft); }
+#status { margin: 0; color: var(--soft); }
+#status.bad { color: var(--bad); }

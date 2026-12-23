@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span id="dot"></span>
+    <button id="tv" type="button"></button>
+  </header>
+  <form id="settings" hidden>
+    <label><span data-text="tvAddress"></span><input id="address" placeholder="192.168.1.20" spellcheck="false"></label>
+    <label><span data-text="engine"></span><input id="engine" placeholder="192.168.1.10:6878" spellcheck="false"></label>
+    <div class="row">
+      <button type="button" id="find" data-text="find"></button>
+      <button type="submit" class="main" data-text="save"></button>
+    </div>
+  </form>
+  <button id="page" type="button" class="main" data-text="sendPage"></button>
+  <section id="found" hidden>
+    <h2 data-text="streams"></h2>
+    <ul id="streams"></ul>
+  </section>
+  <form id="link">
+    <input id="url" data-placeholder="pasteLink" spellcheck="false">
+    <button type="submit" data-text="send"></button>
+  </form>
+  <p id="status" role="status" hidden></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

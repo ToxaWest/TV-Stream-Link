@@ -4,8 +4,8 @@ permissions: { contents: read }
 jobs:
   tv:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { api: [28, 33] } }
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { include: [{api: 28, part: player}, {api: 28, part: crash}, {api: 33, part: access}] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -23,4 +23,4 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash check/run.sh ${{ matrix.api }}
+          script: bash check/run.sh ${{ matrix.api }} ${{ matrix.part }}
